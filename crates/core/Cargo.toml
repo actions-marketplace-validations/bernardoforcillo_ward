@@ -1,0 +1,29 @@
+[package]
+name = "ward-core"
+version.workspace = true
+description = "Core Rust library for CycloneDX 1.6 / SPDX 2.3 SBOM generation, OSV / CISA KEV / ENISA EUVD vulnerability scanning, and EU CRA / BSI TR-03183-2 workflows"
+documentation = "https://docs.rs/ward-core"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["sbom", "cyclonedx", "spdx", "osv", "security"]
+categories = ["development-tools"]
+
+[dependencies]
+chrono.workspace = true
+cvss.workspace = true
+dirs.workspace = true
+flate2.workspace = true
+rusqlite.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tar.workspace = true
+thiserror.workspace = true
+ureq.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

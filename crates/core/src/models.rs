@@ -1,0 +1,419 @@
+//! Canonical scan, SBOM, and KEV data models.
+
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// Supported CLI output formats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OutputFormat {
+    /// Human-readable terminal table.
+    Table,
+    /// Normalized scan result JSON.
+    Json,
+    /// CycloneDX JSON SBOM.
+    Cyclonedx,
+    /// SPDX 2.3 JSON SBOM.
+    Spdx,
+    /// SARIF 2.1.0 JSON for GitHub Code Scanning and GitLab Security.
+    Sarif,
+    /// Markdown report suitable for PR/MR comments.
+    Markdown,
+}
+
+impl OutputFormat {
+    /// Lowercase string identifier for this format.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Table => "table",
+            Self::Json => "json",
+            Self::Cyclonedx => "cyclonedx",
+            Self::Spdx => "spdx",
+            Self::Sarif => "sarif",
+            Self::Markdown => "markdown",
+        }
+    }
+}
+
+/// Failure threshold for `--fail-on`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FailOn {
+    /// Never fail based on vulnerability findings.
+    None,
+    /// Fail when any match is listed in CISA KEV.
+    Kev,
+    /// Fail when any match has CRITICAL severity.
+    Critical,
+    /// Fail when any match has HIGH or CRITICAL severity.
+    High,
+}
+
+impl FailOn {
+    /// Lowercase string identifier for this threshold.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Kev => "kev",
+            Self::Critical => "critical",
+            Self::High => "high",
+        }
+    }
+}
+
+/// Optional enrichment provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EnrichMode {
+    /// No external enrichment beyond OSV + CISA KEV.
+    None,
+    /// Enrich missing CVSS scores via NVD 2.0 API.
+    Nvd,
+    /// Enrich CVE matches with FIRST.org EPSS exploit probability scores.
+    Epss,
+    /// Enrich CVE matches with ENISA EUVD identifiers and exploitation flags.
+    Euvd,
+    /// Enrich CVE matches with EPSS, ENISA EUVD, and NVD 2.0.
+    All,
+}
+
+/// Organizational or individual entity (SBOM creator or component supplier, BSI TR-03183-2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SbomEntity {
+    /// Entity or organization name.
+    pub name: String,
+    /// Optional contact email address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// Optional contact or homepage URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// Tool entry recorded in SBOM metadata.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SbomTool {
+    /// Tool name.
+    pub name: String,
+    /// Optional tool version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+/// Metadata associated with an SBOM document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SbomMetadata {
+    /// Generation timestamp in UTC.
+    #[serde(default)]
+    pub timestamp: Option<DateTime<Utc>>,
+    /// Top-level component name.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Top-level component version.
+    #[serde(default)]
+    pub version: Option<String>,
+    /// Top-level component type (defaults to `"application"`).
+    #[serde(default = "default_component_type")]
+    pub component_type: String,
+    /// Creator/author of the SBOM document (BSI TR-03183-2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<SbomEntity>,
+    /// Supplier/manufacturer of the described product (BSI TR-03183-2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supplier: Option<SbomEntity>,
+    /// Tools used to generate the SBOM.
+    #[serde(default)]
+    pub tools: Vec<SbomTool>,
+}
+
+fn default_component_type() -> String {
+    "application".to_string()
+}
+
+impl Default for SbomMetadata {
+    fn default() -> Self {
+        Self {
+            timestamp: None,
+            name: None,
+            version: None,
+            component_type: default_component_type(),
+            author: None,
+            supplier: None,
+            tools: Vec::new(),
+        }
+    }
+}
+
+/// Normalized software component from an SBOM.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Component {
+    /// Component type (e.g., `"library"`, `"application"`).
+    #[serde(rename = "type", default = "default_library_type")]
+    pub component_type: String,
+    /// Stable CycloneDX `bom-ref` identifier (defaults to PURL when serialized).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bom_ref: Option<String>,
+    /// Component name.
+    pub name: String,
+    /// Optional component version.
+    #[serde(default)]
+    pub version: Option<String>,
+    /// Normalized Package URL (PURL), if available.
+    #[serde(default)]
+    pub purl: Option<String>,
+    /// Component supplier/author metadata (BSI TR-03183-2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supplier: Option<SbomEntity>,
+    /// Declared licenses.
+    #[serde(default)]
+    pub licenses: Vec<String>,
+    /// Cryptographic hashes keyed by algorithm name (e.g. `SHA-256`, `SHA-512`, `SHA-1`).
+    #[serde(default)]
+    pub hashes: BTreeMap<String, String>,
+    /// Direct dependency references (PURLs or `bom-ref`s) of this component.
+    #[serde(default)]
+    pub dependencies: Vec<String>,
+    /// Component properties (including `bsi:component:*` properties for BSI TR-03183-2).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub properties: BTreeMap<String, String>,
+    /// Reason this component was skipped from vulnerability lookup, if any.
+    #[serde(default)]
+    pub skipped_reason: Option<String>,
+}
+
+fn default_library_type() -> String {
+    "library".to_string()
+}
+
+/// A matched vulnerability for a component, enriched with CISA KEV status.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VulnMatch {
+    /// Component Package URL.
+    pub purl: String,
+    /// Component name.
+    #[serde(default)]
+    pub component_name: Option<String>,
+    /// Component version.
+    #[serde(default)]
+    pub component_version: Option<String>,
+    /// OSV advisory identifier.
+    #[serde(default)]
+    pub osv_id: Option<String>,
+    /// Primary CVE identifier, if present.
+    #[serde(default)]
+    pub cve_id: Option<String>,
+    /// Normalized severity label (e.g., `"CRITICAL"`, `"HIGH"`).
+    #[serde(default)]
+    pub severity: Option<String>,
+    /// CVSS v3 base score, if available.
+    #[serde(default)]
+    pub cvss_v3: Option<f64>,
+    /// Optional EPSS exploit probability (`0.0..=1.0`).
+    #[serde(default)]
+    pub epss: Option<f64>,
+    /// Optional EPSS percentile (`0.0..=1.0`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epss_percentile: Option<f64>,
+    /// Optional ENISA EUVD identifier (e.g. `EUVD-2025-11154`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub euvd_id: Option<String>,
+    /// Whether ENISA EUVD marks this vulnerability as actively exploited.
+    #[serde(default)]
+    pub in_euvd_kev: bool,
+    /// Whether this CVE appears in the CISA KEV catalog.
+    #[serde(default)]
+    pub in_kev: bool,
+    /// Date added to CISA KEV, if applicable.
+    #[serde(default)]
+    pub kev_added_at: Option<DateTime<Utc>>,
+    /// CISA KEV known ransomware campaign use indicator.
+    #[serde(default)]
+    pub kev_ransomware: Option<String>,
+    /// Advisory aliases (e.g., CVE IDs, GHSA IDs).
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    /// Triage status (defaults to `"open"`).
+    #[serde(default = "default_status")]
+    pub status: String,
+    /// Optional VEX status.
+    #[serde(default)]
+    pub vex_status: Option<String>,
+    /// Short advisory summary.
+    #[serde(default)]
+    pub summary: Option<String>,
+}
+
+impl VulnMatch {
+    /// Return `true` when this vulnerability is flagged as actively exploited
+    /// in either CISA KEV or ENISA EUVD.
+    pub fn is_exploited(&self) -> bool {
+        self.in_kev || self.in_euvd_kev
+    }
+}
+
+fn default_status() -> String {
+    "open".to_string()
+}
+
+/// Normalized CycloneDX SBOM document.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SbomDocument {
+    /// SBOM format string (defaults to `"CycloneDX"`).
+    #[serde(default = "default_bom_format")]
+    pub bom_format: String,
+    /// CycloneDX specification version (defaults to `"1.6"`).
+    #[serde(default = "default_spec_version")]
+    pub spec_version: String,
+    /// Unique serial number URN.
+    #[serde(default = "default_serial_number")]
+    pub serial_number: String,
+    /// Document version counter.
+    #[serde(default = "default_doc_version")]
+    pub version: u32,
+    /// Document metadata.
+    #[serde(default)]
+    pub metadata: SbomMetadata,
+    /// Normalized components.
+    #[serde(default)]
+    pub components: Vec<Component>,
+    /// Direct first-level dependency refs of the root application component.
+    #[serde(default)]
+    pub root_dependencies: Vec<String>,
+    /// Original raw JSON payload, when parsed from an existing CycloneDX document.
+    #[serde(default)]
+    pub raw: serde_json::Map<String, serde_json::Value>,
+}
+
+fn default_bom_format() -> String {
+    "CycloneDX".to_string()
+}
+
+fn default_spec_version() -> String {
+    "1.6".to_string()
+}
+
+fn default_serial_number() -> String {
+    format!("urn:uuid:{}", Uuid::new_v4())
+}
+
+fn default_doc_version() -> u32 {
+    1
+}
+
+impl Default for SbomDocument {
+    fn default() -> Self {
+        Self {
+            bom_format: default_bom_format(),
+            spec_version: default_spec_version(),
+            serial_number: default_serial_number(),
+            version: default_doc_version(),
+            metadata: SbomMetadata::default(),
+            components: Vec::new(),
+            root_dependencies: Vec::new(),
+            raw: serde_json::Map::new(),
+        }
+    }
+}
+
+/// Complete output of a scan run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScanResult {
+    /// Target string passed to `ward scan`.
+    pub target: String,
+    /// Timestamp when the scan completed.
+    pub scanned_at: DateTime<Utc>,
+    /// Normalized SBOM document.
+    pub sbom: SbomDocument,
+    /// Vulnerability matches across all components.
+    #[serde(default)]
+    pub matches: Vec<VulnMatch>,
+    /// Components skipped due to missing or invalid PURLs.
+    #[serde(default)]
+    pub skipped_components: Vec<Component>,
+    /// Components that could not be verified (e.g. OSV network failure or hydration error).
+    #[serde(default)]
+    pub unverified_components: Vec<Component>,
+    /// Non-fatal warnings emitted during scanning.
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+impl ScanResult {
+    /// Return `true` when one or more components could not be verified against OSV.
+    pub fn has_unverified(&self) -> bool {
+        !self.unverified_components.is_empty()
+    }
+    /// Return all matches flagged as actively exploited (CISA KEV or ENISA EUVD).
+    pub fn kev_hits(&self) -> Vec<&VulnMatch> {
+        self.matches.iter().filter(|m| m.is_exploited()).collect()
+    }
+
+    /// Evaluate whether this scan result triggers the configured `--fail-on` threshold.
+    pub fn fails(&self, threshold: FailOn) -> bool {
+        match threshold {
+            FailOn::None => false,
+            FailOn::Kev => self.matches.iter().any(VulnMatch::is_exploited),
+            FailOn::Critical | FailOn::High => {
+                let cutoff = if threshold == FailOn::Critical { 4 } else { 3 };
+                self.matches.iter().any(|m| {
+                    let rank = match m
+                        .severity
+                        .as_deref()
+                        .map(str::to_ascii_uppercase)
+                        .as_deref()
+                    {
+                        Some("CRITICAL") => 4,
+                        Some("HIGH") => 3,
+                        Some("MEDIUM" | "MODERATE") => 2,
+                        Some("LOW") => 1,
+                        _ => match m.cvss_v3 {
+                            Some(s) if s >= 9.0 => 4,
+                            Some(s) if s >= 7.0 => 3,
+                            Some(s) if s >= 4.0 => 2,
+                            Some(s) if s > 0.0 => 1,
+                            _ => 0,
+                        },
+                    };
+                    rank >= cutoff
+                })
+            }
+        }
+    }
+}
+
+/// An entry in the CISA Known Exploited Vulnerabilities (KEV) catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KevEntry {
+    /// Uppercase CVE identifier (e.g., `"CVE-2021-44228"`).
+    pub cve_id: String,
+    /// Vendor or project name.
+    #[serde(default)]
+    pub vendor: Option<String>,
+    /// Affected product name.
+    #[serde(default)]
+    pub product: Option<String>,
+    /// Vulnerability display name.
+    #[serde(default)]
+    pub vulnerability_name: Option<String>,
+    /// Date added to CISA KEV.
+    #[serde(default)]
+    pub date_added: Option<DateTime<Utc>>,
+    /// Short description of the vulnerability.
+    #[serde(default)]
+    pub short_description: Option<String>,
+    /// Recommended remediation action.
+    #[serde(default)]
+    pub required_action: Option<String>,
+    /// Federal remediation due date.
+    #[serde(default)]
+    pub due_date: Option<DateTime<Utc>>,
+    /// Known ransomware campaign use field (`"Known"` / `"Unknown"`).
+    #[serde(default)]
+    pub known_ransomware: Option<String>,
+    /// Additional notes.
+    #[serde(default)]
+    pub notes: Option<String>,
+}

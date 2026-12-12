@@ -1,0 +1,59 @@
+name: "Ward SBOM & Vulnerability Scan"
+description: "Single-binary CycloneDX 1.6 / SPDX 2.3 SBOM generator and OSV + CISA KEV + ENISA EUVD vulnerability scanner for EU CRA and BSI TR-03183-2 CI workflows."
+author: "bernardoforcillo"
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  target:
+    description: "Directory, lockfile, binary, CycloneDX JSON, Docker tarball, OCI layout, or OCI image reference."
+    required: false
+    default: "."
+  workspace:
+    description: "Discover and scan all projects in a (multi-language) monorepo without double-counting."
+    required: false
+    default: "false"
+  format:
+    description: "Output format: table, json, cyclonedx, spdx, sarif, or markdown."
+    required: false
+    default: "table"
+  output:
+    description: "Optional file path to write the formatted output."
+    required: false
+    default: ""
+  fail-on:
+    description: "Fail the workflow when threshold is met: none, kev, critical, or high."
+    required: false
+    default: "kev"
+  allow-partial:
+    description: "Allow exit 0/1 even when some components could not be verified."
+    required: false
+    default: "false"
+  enrich:
+    description: "Optional enrichment provider: none, nvd, epss, euvd, or all."
+    required: false
+    default: "none"
+  quiet:
+    description: "Suppress non-essential output."
+    required: false
+    default: "false"
+  verbose:
+    description: "Enable verbose diagnostic messages on stderr."
+    required: false
+    default: "false"
+
+runs:
+  using: "docker"
+  image: "docker://ghcr.io/bernardoforcillo/ward:latest"
+  entrypoint: "/usr/local/bin/ward-action-entrypoint.sh"
+  env:
+    INPUT_TARGET: ${{ inputs.target }}
+    INPUT_WORKSPACE: ${{ inputs.workspace }}
+    INPUT_FORMAT: ${{ inputs.format }}
+    INPUT_OUTPUT: ${{ inputs.output }}
+    INPUT_FAIL_ON: ${{ inputs.fail-on }}
+    INPUT_ALLOW_PARTIAL: ${{ inputs.allow-partial }}
+    INPUT_ENRICH: ${{ inputs.enrich }}
+    INPUT_QUIET: ${{ inputs.quiet }}
+    INPUT_VERBOSE: ${{ inputs.verbose }}

@@ -1,0 +1,260 @@
+//! Handler for `ward scan` (unified single-target and `--workspace` monorepo flows).
+
+use std::io::{self, Write};
+use std::path::Path;
+use std::process::ExitCode;
+
+use ward_core::cache::Cache;
+use ward_core::error::Result as CoreResult;
+use ward_core::models::{FailOn, OutputFormat, SbomEntity, ScanResult};
+use ward_core::report::{
+    format_payload, format_workspace_payload, infer_format_from_path, write_output,
+    write_workspace_output,
+};
+use ward_core::sbom::bsi_compliance_warnings;
+use ward_core::workspace::{run_workspace_scan, WorkspaceScanResult};
+use ward_core::{run_scan, ScanOptions};
+
+use crate::cli::{FormatArg, ScanArgs};
+use crate::commands::exit_with;
+use crate::{guide, render};
+
+enum ScanOutcome {
+    Single(Box<ScanResult>),
+    Workspace(WorkspaceScanResult),
+}
+
+impl ScanOutcome {
+    fn save_to_cache(&self, cache: &Cache) -> CoreResult<()> {
+        match self {
+            Self::Single(res) => {
+                cache.save_scan(res)?;
+            }
+            Self::Workspace(ws) => {
+                for project in &ws.projects {
+                    cache.save_scan(&project.result)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn print_table(&self) {
+        match self {
+            Self::Single(res) => render::print_table(res),
+            Self::Workspace(ws) => render::print_workspace_table(ws),
+        }
+    }
+
+    fn format_payload(&self, fmt: OutputFormat) -> CoreResult<String> {
+        match self {
+            Self::Single(res) => format_payload(res, fmt),
+            Self::Workspace(ws) => format_workspace_payload(ws, fmt),
+        }
+    }
+
+    fn write_output(&self, fmt: OutputFormat, path: &Path) -> CoreResult<()> {
+        match self {
+            Self::Single(res) => write_output(res, fmt, path),
+            Self::Workspace(ws) => write_workspace_output(ws, fmt, path),
+        }
+    }
+
+    fn bsi_warnings(&self) -> Vec<String> {
+        match self {
+            Self::Single(res) => bsi_compliance_warnings(&res.sbom),
+            Self::Workspace(ws) => bsi_compliance_warnings(&ws.merged_sbom()),
+        }
+    }
+
+    fn print_completion_banner(&self, to_stderr: bool) {
+        match self {
+            Self::Single(res) => render::print_completion_banner(res, to_stderr),
+            Self::Workspace(ws) => render::print_workspace_completion_banner(ws, to_stderr),
+        }
+    }
+
+    fn unverified_count(&self) -> usize {
+        match self {
+            Self::Single(res) => res.unverified_components.len(),
+            Self::Workspace(ws) => ws.summary.total_unverified,
+        }
+    }
+
+    fn fails(&self, threshold: FailOn) -> bool {
+        match self {
+            Self::Single(res) => res.fails(threshold),
+            Self::Workspace(ws) => ws.fails(threshold),
+        }
+    }
+
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Single(_) => "Scan",
+            Self::Workspace(_) => "Workspace scan",
+        }
+    }
+}
+
+fn write_stdout_payload(payload: &str) -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(payload.as_bytes())?;
+    if !payload.ends_with('\n') {
+        stdout.write_all(b"\n")?;
+    }
+    stdout.flush()
+}
+
+fn resolve_output_format(
+    explicit: Option<FormatArg>,
+    output: Option<&Path>,
+) -> Result<OutputFormat, String> {
+    match (explicit, output) {
+        (Some(FormatArg::Table), Some(_)) => Err(
+            "Cannot write `--format table` to `--output`. Pass `--format {json,cyclonedx,spdx,sarif,markdown}` or omit `--format` to infer it from the file extension."
+                .to_string(),
+        ),
+        (Some(fmt), _) => Ok(fmt.into()),
+        (None, Some(path)) => infer_format_from_path(path).ok_or_else(|| {
+            format!(
+                "Cannot infer output format from '{}'. Pass `--format {{json,cyclonedx,spdx,sarif,markdown}}` or use a recognized extension (.json, .cdx.json, .spdx.json, .sarif, .md).",
+                path.display()
+            )
+        }),
+        (None, None) => Ok(OutputFormat::Table),
+    }
+}
+
+/// Execute `ward scan` (single target or `--workspace` monorepo).
+pub fn run(args: ScanArgs) -> ExitCode {
+    guide::maybe_print_first_run(args.quiet);
+
+    let format = match resolve_output_format(args.format, args.output.as_deref()) {
+        Ok(fmt) => fmt,
+        Err(msg) => return exit_with(2, Some(&msg)),
+    };
+
+    let cache = match Cache::open_default() {
+        Ok(c) => c,
+        Err(err) => return exit_with(2, Some(&err.to_string())),
+    };
+
+    if args.verbose && !args.quiet {
+        eprintln!(
+            "ward: scanning target={} workspace={} cache={}",
+            args.target,
+            args.workspace,
+            cache.path().display()
+        );
+    }
+
+    let env_or_arg = |arg: Option<&str>, env_key: &str| -> Option<String> {
+        arg.map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .or_else(|| {
+                std::env::var(env_key)
+                    .ok()
+                    .map(|v| v.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            })
+    };
+    let sbom_author =
+        env_or_arg(args.sbom_author.as_deref(), "WARD_SBOM_AUTHOR").map(|name| SbomEntity {
+            name,
+            email: env_or_arg(args.sbom_author_email.as_deref(), "WARD_SBOM_AUTHOR_EMAIL"),
+            url: None,
+        });
+    let sbom_supplier =
+        env_or_arg(args.sbom_supplier.as_deref(), "WARD_SBOM_SUPPLIER").map(|name| SbomEntity {
+            name,
+            email: None,
+            url: env_or_arg(args.sbom_supplier_url.as_deref(), "WARD_SBOM_SUPPLIER_URL"),
+        });
+
+    let opts = ScanOptions {
+        target: args.target,
+        enrich: args.enrich.into(),
+        sbom_author,
+        sbom_supplier,
+    };
+
+    let outcome = if args.workspace {
+        match run_workspace_scan(&opts, &cache) {
+            Ok(ws) => ScanOutcome::Workspace(ws),
+            Err(err) => {
+                let code = u8::try_from(err.exit_code()).unwrap_or(2);
+                return exit_with(code, Some(&err.to_string()));
+            }
+        }
+    } else {
+        match run_scan(&opts, &cache) {
+            Ok(res) => ScanOutcome::Single(Box::new(res)),
+            Err(err) => {
+                let code = u8::try_from(err.exit_code()).unwrap_or(2);
+                return exit_with(code, Some(&err.to_string()));
+            }
+        }
+    };
+
+    if let Err(err) = outcome.save_to_cache(&cache) {
+        return exit_with(2, Some(&err.to_string()));
+    }
+
+    if format == OutputFormat::Table {
+        if !args.quiet {
+            outcome.print_table();
+        }
+    } else if let Some(path) = args.output {
+        if let Err(err) = outcome.write_output(format, &path) {
+            return exit_with(2, Some(&err.to_string()));
+        }
+        if !args.quiet {
+            println!("Wrote {} to {}", format.as_str(), path.display());
+        }
+    } else {
+        match outcome.format_payload(format) {
+            Ok(payload) => {
+                if let Err(err) = write_stdout_payload(&payload) {
+                    return exit_with(2, Some(&err.to_string()));
+                }
+            }
+            Err(err) => return exit_with(2, Some(&err.to_string())),
+        }
+    }
+
+    if !args.quiet {
+        if matches!(format, OutputFormat::Cyclonedx | OutputFormat::Spdx) {
+            for warning in outcome.bsi_warnings() {
+                eprintln!("warn: {warning}");
+            }
+        }
+        let to_stderr = format != OutputFormat::Table;
+        outcome.print_completion_banner(to_stderr);
+    }
+
+    let unverified = outcome.unverified_count();
+    if unverified > 0 && !args.allow_partial {
+        return exit_with(
+            2,
+            Some(&format!(
+                "{} incomplete: {unverified} component(s) could not be verified. Re-run online or pass --allow-partial.",
+                outcome.label()
+            )),
+        );
+    }
+
+    let fail_on: FailOn = args.fail_on.into();
+    if outcome.fails(fail_on) {
+        return exit_with(
+            1,
+            Some(&format!(
+                "{} failed --fail-on {}.",
+                outcome.label(),
+                fail_on.as_str()
+            )),
+        );
+    }
+
+    ExitCode::SUCCESS
+}

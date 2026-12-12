@@ -1,0 +1,143 @@
+//! Multi-language monorepo workspace discovery, models, and aggregated scanning.
+
+pub mod discover;
+pub mod runner;
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+use crate::models::{FailOn, SbomDocument, SbomMetadata, SbomTool, ScanResult};
+
+pub use discover::{detect_ecosystems, discover_workspace};
+pub use runner::run_workspace_scan;
+
+/// A single project or package discovered inside a monorepo workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceProject {
+    /// Display name of the project (typically directory name).
+    pub name: String,
+    /// Filesystem path to the project directory.
+    pub path: PathBuf,
+    /// Slash-normalized path relative to the workspace root (`"."` for root).
+    pub relative_path: String,
+    /// Detected package ecosystems (e.g., `"cargo"`, `"npm"`, `"pypi"`, `"golang"`).
+    pub ecosystems: Vec<String>,
+}
+
+/// Scan result for a single project inside a workspace.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectScanResult {
+    /// Project display name.
+    pub name: String,
+    /// Slash-normalized path relative to the workspace root.
+    pub relative_path: String,
+    /// Detected package ecosystems for this project.
+    pub ecosystems: Vec<String>,
+    /// Full scan result for this project.
+    pub result: ScanResult,
+}
+
+/// Aggregated statistics across all projects in a workspace scan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceSummary {
+    /// Number of projects scanned.
+    pub project_count: usize,
+    /// Distinct ecosystems detected across the workspace.
+    pub ecosystems: Vec<String>,
+    /// Total components across all projects.
+    pub total_components: usize,
+    /// Total vulnerability matches across all projects.
+    pub total_matches: usize,
+    /// Total CISA KEV matches across all projects.
+    pub total_kev_hits: usize,
+    /// Total components that could not be verified across all projects.
+    pub total_unverified: usize,
+}
+
+/// Aggregated result of a `--workspace` monorepo scan.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkspaceScanResult {
+    /// Workspace root target passed to `ward scan --workspace`.
+    pub root: String,
+    /// Timestamp when the workspace scan completed.
+    pub scanned_at: DateTime<Utc>,
+    /// Aggregated counts and ecosystems across all projects.
+    pub summary: WorkspaceSummary,
+    /// Per-project scan results.
+    pub projects: Vec<ProjectScanResult>,
+}
+
+impl WorkspaceScanResult {
+    /// Return `true` if any project in the workspace has unverified components.
+    pub fn has_unverified(&self) -> bool {
+        self.summary.total_unverified > 0
+    }
+    /// Return `true` if any project in the workspace meets the `--fail-on` threshold.
+    pub fn fails(&self, threshold: FailOn) -> bool {
+        self.projects.iter().any(|p| p.result.fails(threshold))
+    }
+
+    /// Count total CRITICAL vulnerability matches across all projects.
+    pub fn total_critical(&self) -> usize {
+        self.projects
+            .iter()
+            .flat_map(|p| p.result.matches.iter())
+            .filter(|m| {
+                m.severity
+                    .as_deref()
+                    .map(|s| s.eq_ignore_ascii_case("CRITICAL"))
+                    .unwrap_or(false)
+            })
+            .count()
+    }
+
+    /// Merge all unique components across all projects into a unified workspace [`SbomDocument`].
+    pub fn merged_sbom(&self) -> SbomDocument {
+        let mut seen = HashSet::new();
+        let mut components = Vec::new();
+
+        for project in &self.projects {
+            for comp in &project.result.sbom.components {
+                let key = comp.purl.clone().unwrap_or_else(|| {
+                    format!(
+                        "{}@{}",
+                        comp.name,
+                        comp.version.as_deref().unwrap_or_default()
+                    )
+                });
+                if seen.insert(key) {
+                    components.push(comp.clone());
+                }
+            }
+        }
+
+        let author = self
+            .projects
+            .iter()
+            .find_map(|p| p.result.sbom.metadata.author.clone());
+        let supplier = self
+            .projects
+            .iter()
+            .find_map(|p| p.result.sbom.metadata.supplier.clone());
+
+        SbomDocument {
+            metadata: SbomMetadata {
+                timestamp: Some(self.scanned_at),
+                name: Some(self.root.clone()),
+                version: None,
+                component_type: "application".to_string(),
+                author,
+                supplier,
+                tools: vec![SbomTool {
+                    name: "ward-native".to_string(),
+                    version: Some(env!("CARGO_PKG_VERSION").to_string()),
+                }],
+            },
+            components,
+            ..SbomDocument::default()
+        }
+    }
+}
