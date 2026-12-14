@@ -15,6 +15,7 @@ pub enum FormatArg {
     Json,
     Cyclonedx,
     Spdx,
+    Vex,
     Sarif,
     Markdown,
 }
@@ -26,6 +27,7 @@ impl From<FormatArg> for OutputFormat {
             FormatArg::Json => Self::Json,
             FormatArg::Cyclonedx => Self::Cyclonedx,
             FormatArg::Spdx => Self::Spdx,
+            FormatArg::Vex => Self::Vex,
             FormatArg::Sarif => Self::Sarif,
             FormatArg::Markdown => Self::Markdown,
         }

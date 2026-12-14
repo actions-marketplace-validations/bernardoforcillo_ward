@@ -138,6 +138,14 @@ impl WorkspaceScanResult {
                 lifecycle: Some("pre-build".to_string()),
             },
             components,
+            // Deterministic so a separately rendered VEX can reference this exact SBOM.
+            serial_number: format!(
+                "urn:uuid:{}",
+                uuid::Uuid::new_v5(
+                    &uuid::Uuid::NAMESPACE_URL,
+                    format!("{}@{}", self.root, self.scanned_at.to_rfc3339()).as_bytes(),
+                )
+            ),
             ..SbomDocument::default()
         }
     }

@@ -18,6 +18,8 @@ pub enum OutputFormat {
     Cyclonedx,
     /// SPDX 2.3 JSON SBOM.
     Spdx,
+    /// CycloneDX 1.6 VEX document (vulnerabilities only, linked to the SBOM).
+    Vex,
     /// SARIF 2.1.0 JSON for GitHub Code Scanning and GitLab Security.
     Sarif,
     /// Markdown report suitable for PR/MR comments.
@@ -32,6 +34,7 @@ impl OutputFormat {
             Self::Json => "json",
             Self::Cyclonedx => "cyclonedx",
             Self::Spdx => "spdx",
+            Self::Vex => "vex",
             Self::Sarif => "sarif",
             Self::Markdown => "markdown",
         }
