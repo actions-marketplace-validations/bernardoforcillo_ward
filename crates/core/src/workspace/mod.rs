@@ -135,6 +135,7 @@ impl WorkspaceScanResult {
                     name: "ward-native".to_string(),
                     version: Some(env!("CARGO_PKG_VERSION").to_string()),
                 }],
+                lifecycle: Some("pre-build".to_string()),
             },
             components,
             ..SbomDocument::default()

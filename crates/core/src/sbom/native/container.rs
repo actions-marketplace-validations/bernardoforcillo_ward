@@ -246,6 +246,8 @@ fn analyze_layer_files(
                 name: "ward-native".to_string(),
                 version: Some(env!("CARGO_PKG_VERSION").to_string()),
             }],
+            // An image is a built artifact.
+            lifecycle: Some("post-build".to_string()),
         },
         components,
         ..SbomDocument::default()

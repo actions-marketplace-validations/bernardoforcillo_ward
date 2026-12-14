@@ -11,7 +11,7 @@ use ward_core::report::{
     format_payload, format_workspace_payload, infer_format_from_path, write_output,
     write_workspace_output,
 };
-use ward_core::sbom::bsi_compliance_warnings;
+use ward_core::sbom::{bsi_compliance_warnings, compliance_warnings, Profile};
 use ward_core::workspace::{run_workspace_scan, WorkspaceScanResult};
 use ward_core::{run_scan, ScanOptions};
 
@@ -60,10 +60,17 @@ impl ScanOutcome {
         }
     }
 
-    fn bsi_warnings(&self) -> Vec<String> {
+    fn bsi_warnings(&self, profiles: &[Profile]) -> Vec<String> {
+        let check = |sbom: &ward_core::models::SbomDocument| {
+            if profiles.is_empty() {
+                bsi_compliance_warnings(sbom)
+            } else {
+                compliance_warnings(sbom, profiles)
+            }
+        };
         match self {
-            Self::Single(res) => bsi_compliance_warnings(&res.sbom),
-            Self::Workspace(ws) => bsi_compliance_warnings(&ws.merged_sbom()),
+            Self::Single(res) => check(&res.sbom),
+            Self::Workspace(ws) => check(&ws.merged_sbom()),
         }
     }
 
@@ -225,7 +232,8 @@ pub fn run(args: ScanArgs) -> ExitCode {
 
     if !args.quiet {
         if matches!(format, OutputFormat::Cyclonedx | OutputFormat::Spdx) {
-            for warning in outcome.bsi_warnings() {
+            let profiles: Vec<Profile> = args.sbom_profile.iter().map(|p| (*p).into()).collect();
+            for warning in outcome.bsi_warnings(&profiles) {
                 eprintln!("warn: {warning}");
             }
         }

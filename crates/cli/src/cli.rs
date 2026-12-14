@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use ward_core::models::{EnrichMode, FailOn, OutputFormat};
+use ward_core::sbom::Profile;
 
 use crate::guide;
 
@@ -47,6 +48,30 @@ impl From<FailOnArg> for FailOn {
             FailOnArg::Kev => Self::Kev,
             FailOnArg::Critical => Self::Critical,
             FailOnArg::High => Self::High,
+        }
+    }
+}
+
+/// CLI `--sbom-profile` compliance profile values.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum ProfileArg {
+    Cra,
+    Bsi,
+    Ntia,
+    Cisa,
+    Certin,
+    Acn,
+}
+
+impl From<ProfileArg> for Profile {
+    fn from(value: ProfileArg) -> Self {
+        match value {
+            ProfileArg::Cra => Self::Cra,
+            ProfileArg::Bsi => Self::Bsi,
+            ProfileArg::Ntia => Self::Ntia,
+            ProfileArg::Cisa => Self::Cisa,
+            ProfileArg::Certin => Self::CertIn,
+            ProfileArg::Acn => Self::Acn,
         }
     }
 }
@@ -130,6 +155,11 @@ pub struct ScanArgs {
     /// Optional enrichment provider (`nvd`, `epss`, `euvd`, or `all`).
     #[arg(long, value_enum, default_value_t = EnrichArg::None)]
     pub enrich: EnrichArg,
+
+    /// Check the SBOM against a compliance profile (repeatable; warnings only).
+    /// Without it, only the legacy BSI license/supplier warnings are shown.
+    #[arg(long = "sbom-profile", value_enum)]
+    pub sbom_profile: Vec<ProfileArg>,
 
     /// SBOM creator/author name for BSI TR-03183-2 metadata (or `WARD_SBOM_AUTHOR`).
     #[arg(long = "sbom-author")]

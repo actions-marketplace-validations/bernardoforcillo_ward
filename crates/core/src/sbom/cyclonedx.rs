@@ -12,7 +12,7 @@ use crate::models::{Component, SbomDocument, SbomEntity, SbomMetadata, SbomTool}
 use crate::sbom::native::util::VCS_URL_PROP;
 use crate::sbom::purl::{normalize_purl, synthesize_purl};
 
-fn is_unknown_license(value: &str) -> bool {
+pub(crate) fn is_unknown_license(value: &str) -> bool {
     let trimmed = value.trim();
     trimmed.is_empty() || trimmed.eq_ignore_ascii_case("NOASSERTION")
 }
@@ -437,34 +437,12 @@ fn effective_bsi_properties(component: &Component) -> BTreeMap<String, String> {
 /// rather than written as `NOASSERTION`) and components whose `supplier` fell back to the
 /// package registry instead of an explicit component creator/author.
 pub fn bsi_compliance_warnings(document: &SbomDocument) -> Vec<String> {
-    let total = document.components.len();
-    if total == 0 {
-        return Vec::new();
-    }
-
-    let missing_licenses = document
-        .components
-        .iter()
-        .filter(|c| c.licenses.iter().all(|l| is_unknown_license(l)))
-        .count();
-    let fallback_suppliers = document
-        .components
-        .iter()
-        .filter(|c| c.supplier.is_none())
-        .count();
-
-    let mut warnings = Vec::new();
-    if missing_licenses > 0 {
-        warnings.push(format!(
-            "BSI TR-03183-2: {missing_licenses} of {total} component(s) have no known license (omitted from CycloneDX `licenses`)."
-        ));
-    }
-    if fallback_suppliers > 0 {
-        warnings.push(format!(
-            "BSI TR-03183-2: {fallback_suppliers} of {total} component(s) have no explicit creator/author metadata; `supplier` fell back to the package registry instead of the component creator."
-        ));
-    }
-    warnings
+    use crate::sbom::compliance::{run_check, Check, Profile};
+    [Check::ComponentLicense, Check::ComponentSupplier]
+        .into_iter()
+        .filter_map(|check| run_check(check, document))
+        .map(|msg| format!("{}: {msg}", Profile::Bsi.label()))
+        .collect()
 }
 
 /// Load a CycloneDX JSON file directly if `path` is a readable file with `"bomFormat": "CycloneDX"`.
@@ -673,6 +651,13 @@ pub fn parse_cyclonedx(payload: &Map<String, Value>) -> SbomDocument {
                 .and_then(|v| entity_from_cdx(Some(v))),
             supplier: entity_from_cdx(metadata_raw.and_then(|m| m.get("supplier"))),
             tools,
+            lifecycle: metadata_raw
+                .and_then(|m| m.get("lifecycles"))
+                .and_then(Value::as_array)
+                .and_then(|a| a.first())
+                .and_then(|l| l.get("phase"))
+                .and_then(Value::as_str)
+                .map(ToString::to_string),
         },
         components,
         root_dependencies,
@@ -843,6 +828,9 @@ pub fn serialize_cyclonedx(document: &SbomDocument) -> Value {
         }),
     );
     metadata_obj.insert("tools".to_string(), json!({ "components": tools }));
+    if let Some(phase) = &document.metadata.lifecycle {
+        metadata_obj.insert("lifecycles".to_string(), json!([{ "phase": phase }]));
+    }
 
     json!({
         "bomFormat": "CycloneDX",

@@ -127,6 +127,10 @@ pub struct SbomMetadata {
     /// Tools used to generate the SBOM.
     #[serde(default)]
     pub tools: Vec<SbomTool>,
+    /// CycloneDX lifecycle phase the SBOM was generated in (CISA 2026 "generation context"),
+    /// e.g. `pre-build`, `build`, `post-build`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lifecycle: Option<String>,
 }
 
 fn default_component_type() -> String {
@@ -143,6 +147,7 @@ impl Default for SbomMetadata {
             author: None,
             supplier: None,
             tools: Vec::new(),
+            lifecycle: None,
         }
     }
 }

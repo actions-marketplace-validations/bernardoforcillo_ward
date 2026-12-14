@@ -516,6 +516,8 @@ impl NativeSbomScanner {
                     name: "ward-native".to_string(),
                     version: Some(env!("CARGO_PKG_VERSION").to_string()),
                 }],
+                // Lockfiles/manifests describe dependencies before the build.
+                lifecycle: Some("pre-build".to_string()),
             },
             components,
             ..SbomDocument::default()
