@@ -88,9 +88,7 @@ pub fn fetch_cve(cve_id: &str) -> Result<Option<EuvdRecord>> {
     }
     let agent = http::build_agent(HTTP_TIMEOUT);
     let url = format!("{EUVD_SEARCH_URL}?text={trimmed}&page=0&size=5");
-    let mut response = agent
-        .get(&url)
-        .call()
+    let mut response = http::with_retry(|| agent.get(&url).call())
         .map_err(|e| WardError::Http(format!("EUVD lookup failed for {trimmed}: {e}")))?;
     let payload: Value = response
         .body_mut()

@@ -12,13 +12,19 @@ pub const NVD_URL: &str = "https://services.nvd.nist.gov/rest/json/cves/2.0";
 /// Fetch a CVE record from the NVD 2.0 API. Returns `None` on HTTP or parse failure.
 pub fn enrich_cve(cve_id: &str) -> Option<Value> {
     let agent = http::build_agent(HTTP_TIMEOUT);
-    let mut req = agent.get(NVD_URL).query("cveId", cve_id);
-    if let Ok(api_key) = env::var("NVD_API_KEY")
-        && !api_key.trim().is_empty()
-    {
-        req = req.header("apiKey", api_key.trim());
-    }
-    let mut resp = req.call().ok()?;
+    let api_key = env::var("NVD_API_KEY")
+        .ok()
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty());
+    // NVD's public rate limit is strict, so requests stay sequential; only retry transient errors.
+    let mut resp = http::with_retry(|| {
+        let mut req = agent.get(NVD_URL).query("cveId", cve_id);
+        if let Some(key) = &api_key {
+            req = req.header("apiKey", key);
+        }
+        req.call()
+    })
+    .ok()?;
     resp.body_mut().read_json().ok()
 }
 

@@ -116,11 +116,13 @@ pub fn extract_cves(aliases: &[String], osv_id: Option<&str>) -> Vec<String> {
 }
 
 fn fetch_kev_payload(agent: &ureq::Agent, url: &str) -> Result<Value> {
-    let mut response = agent
-        .get(url)
-        .header("User-Agent", &http::user_agent())
-        .call()
-        .map_err(|e| WardError::Kev(format!("request to {url} failed: {e}")))?;
+    let mut response = http::with_retry(|| {
+        agent
+            .get(url)
+            .header("User-Agent", &http::user_agent())
+            .call()
+    })
+    .map_err(|e| WardError::Kev(format!("request to {url} failed: {e}")))?;
     let payload: Value = response
         .body_mut()
         .read_json()

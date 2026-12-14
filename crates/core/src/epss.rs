@@ -71,7 +71,7 @@ pub fn fetch_epss_batch(cves: &[String]) -> HashMap<String, EpssScore> {
     for chunk in unique.chunks(EPSS_BATCH_SIZE) {
         let joined = chunk.join(",");
         let url = format!("{EPSS_API_URL}?cve={joined}");
-        let Ok(mut response) = agent.get(&url).call() else {
+        let Ok(mut response) = http::with_retry(|| agent.get(&url).call()) else {
             continue;
         };
         let Ok(payload) = response.body_mut().read_json::<Value>() else {

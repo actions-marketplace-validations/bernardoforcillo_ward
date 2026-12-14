@@ -10,23 +10,23 @@ use crate::cache::Cache;
 use crate::error::Result;
 use crate::models::{EnrichMode, SbomDocument};
 use crate::paths::expand_tilde;
-use crate::pipeline::ScanPipeline;
+use crate::pipeline::{ScanPipeline, partition_components};
 use crate::providers::{
     CisaKevProvider, EpssEnricher, EuvdEnricher, NvdEnricher, OsvAdvisoryProvider, SbomProvider,
 };
 use crate::sbom::NativeSbomScanner;
 use crate::workspace::discover::discover_workspace;
 use crate::workspace::{ProjectScanResult, WorkspaceScanResult, WorkspaceSummary};
+use crate::{http, osv};
 
-struct ScopedNativeSbomProvider {
-    scanner: NativeSbomScanner,
-    excluded_dirs: HashSet<PathBuf>,
+/// Serves an SBOM that was already built during the parallel discovery phase.
+struct PrecomputedSbomProvider {
+    document: SbomDocument,
 }
 
-impl SbomProvider for ScopedNativeSbomProvider {
-    fn load_sbom(&self, target: &str) -> Result<SbomDocument> {
-        let path = expand_tilde(target);
-        self.scanner.scan_path_excluding(&path, &self.excluded_dirs)
+impl SbomProvider for PrecomputedSbomProvider {
+    fn load_sbom(&self, _target: &str) -> Result<SbomDocument> {
+        Ok(self.document.clone())
     }
 }
 
@@ -42,6 +42,38 @@ pub fn run_workspace_scan(opts: &ScanOptions, cache: &Cache) -> Result<Workspace
     let epss_enricher = EpssEnricher;
     let euvd_enricher = EuvdEnricher::new(cache);
 
+    // Phase 1: read every project's lockfiles in parallel. Lockfiles are attributed to their
+    // owning project by excluding nested project directories, so nothing is counted twice.
+    let excluded_per_project: Vec<HashSet<PathBuf>> = discovered
+        .iter()
+        .map(|project| {
+            all_project_dirs
+                .iter()
+                .filter(|other| *other != &project.path && other.starts_with(&project.path))
+                .cloned()
+                .collect()
+        })
+        .collect();
+    let jobs: Vec<(&PathBuf, &HashSet<PathBuf>)> = discovered
+        .iter()
+        .map(|p| &p.path)
+        .zip(&excluded_per_project)
+        .collect();
+    let documents: Vec<Result<SbomDocument>> = http::parallel_map(&jobs, |(path, excluded)| {
+        NativeSbomScanner::with_default_parsers().scan_path_excluding(path, excluded)
+    });
+    let documents: Vec<SbomDocument> = documents.into_iter().collect::<Result<_>>()?;
+
+    // Phase 2: query OSV once for the union of all PURLs. Shared dependencies are resolved a
+    // single time and batches are full. Results land in the cache, so each project's pipeline
+    // below finds them there; a failed warm-up simply falls back to per-project queries.
+    let mut warm: BTreeSet<String> = BTreeSet::new();
+    for document in &documents {
+        warm.extend(partition_components(&document.components).0);
+    }
+    let warm: Vec<String> = warm.into_iter().collect();
+    let _ = osv::query_batch(&warm, cache);
+
     let mut project_results = Vec::with_capacity(discovered.len());
     let mut all_ecosystems = BTreeSet::new();
     let mut total_components = 0usize;
@@ -49,19 +81,8 @@ pub fn run_workspace_scan(opts: &ScanOptions, cache: &Cache) -> Result<Workspace
     let mut total_kev_hits = 0usize;
     let mut total_unverified = 0usize;
 
-    for project in discovered {
-        // Exclude any other discovered project directories nested inside this project
-        // so lockfiles are attributed to their owning project without double-counting.
-        let excluded: HashSet<PathBuf> = all_project_dirs
-            .iter()
-            .filter(|other| *other != &project.path && other.starts_with(&project.path))
-            .cloned()
-            .collect();
-
-        let sbom_provider = ScopedNativeSbomProvider {
-            scanner: NativeSbomScanner::with_default_parsers(),
-            excluded_dirs: excluded,
-        };
+    for (project, document) in discovered.into_iter().zip(documents) {
+        let sbom_provider = PrecomputedSbomProvider { document };
 
         let mut pipeline = ScanPipeline::new(&sbom_provider, &advisory_provider, &kev_provider);
         match opts.enrich {

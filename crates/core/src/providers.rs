@@ -13,7 +13,7 @@ use crate::osv::OsvBatchResult;
 use crate::paths::expand_tilde;
 use crate::sbom::native::container::parse_image_reference;
 use crate::sbom::{NativeSbomScanner, load_cyclonedx_file, parse_cyclonedx};
-use crate::{epss, euvd, kev, matcher, nvd, osv};
+use crate::{epss, euvd, http, kev, matcher, nvd, osv};
 
 /// Batch result returned by an [`AdvisoryProvider`].
 pub type AdvisoryBatchResult = OsvBatchResult;
@@ -217,6 +217,28 @@ impl<'a> EuvdEnricher<'a> {
 
 impl MatchEnricher for EuvdEnricher<'_> {
     fn enrich(&self, matches: &mut [VulnMatch]) {
+        // Resolve every distinct CVE that is not freshly cached in parallel up front; the SQLite
+        // cache is only touched from this thread.
+        let mut keys: Vec<String> = matches
+            .iter()
+            .filter_map(|m| m.cve_id.as_deref().map(str::to_ascii_uppercase))
+            .collect();
+        keys.sort();
+        keys.dedup();
+        let pending: Vec<String> = keys
+            .into_iter()
+            .filter(|key| {
+                self.cache
+                    .is_none_or(|db| !matches!(db.get_euvd_with_meta(key, false), Ok(Some(_))))
+            })
+            .collect();
+        let mut prefetched: HashMap<String, crate::error::Result<Option<euvd::EuvdRecord>>> =
+            pending
+                .iter()
+                .cloned()
+                .zip(http::parallel_map(&pending, |key| euvd::fetch_cve(key)))
+                .collect();
+
         let mut session_cache: HashMap<String, Option<euvd::EuvdRecord>> = HashMap::new();
         for m in matches {
             let Some(cve_id) = m.cve_id.as_deref() else {
@@ -226,10 +248,11 @@ impl MatchEnricher for EuvdEnricher<'_> {
             let record = if let Some(cached) = session_cache.get(&key) {
                 cached.clone()
             } else {
+                let fetched = prefetched.remove(&key);
                 let resolved = if let Some(db) = self.cache {
                     match db.get_euvd_with_meta(&key, false) {
                         Ok(Some(entry)) => entry.value,
-                        _ => match euvd::fetch_cve(&key) {
+                        _ => match fetched.unwrap_or_else(|| euvd::fetch_cve(&key)) {
                             Ok(opt_rec) => {
                                 let _ = db.save_euvd(&key, opt_rec.as_ref());
                                 opt_rec
@@ -242,7 +265,10 @@ impl MatchEnricher for EuvdEnricher<'_> {
                         },
                     }
                 } else {
-                    euvd::lookup_cve(&key)
+                    fetched
+                        .unwrap_or_else(|| euvd::fetch_cve(&key))
+                        .ok()
+                        .flatten()
                 };
                 session_cache.insert(key, resolved.clone());
                 resolved

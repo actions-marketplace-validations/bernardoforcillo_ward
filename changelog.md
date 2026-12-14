@@ -5,6 +5,9 @@ All notable changes to this project will be documented here.
 ## Unreleased
 
 ### Added
+- **Resilient, parallel networking**: transient HTTP failures are retried with backoff; OSV batches,
+  advisory lookups and EUVD enrichment run in parallel (`WARD_CONCURRENCY`, default 8); workspace
+  scans read projects in parallel and query OSV once for all unique PURLs.
 - **`ward` CLI commands**: `scan`, `doctor`, `kev refresh`, and `report --last`
   with `--format {table,json,cyclonedx,spdx,sarif,markdown}`, `--output` (with
   extension-based format inference and explicit rejection of `--format table` +
