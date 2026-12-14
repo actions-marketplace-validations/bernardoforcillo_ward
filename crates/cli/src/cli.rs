@@ -125,6 +125,9 @@ pub enum Commands {
     Kev(KevArgs),
     /// Re-render the most recent cached scan.
     Report(ReportArgs),
+    /// Verify the Ed25519 (JSF) signature of a CycloneDX SBOM or VEX file.
+    #[command(name = "verify-sbom")]
+    VerifySbom(VerifyArgs),
 }
 
 /// Arguments for `ward scan`.
@@ -179,6 +182,11 @@ pub struct ScanArgs {
     #[arg(long = "sbom-supplier-url")]
     pub sbom_supplier_url: Option<String>,
 
+    /// Sign CycloneDX/VEX output with this Ed25519 PKCS#8 PEM private key (JSF signature).
+    /// Alternatively set `WARD_SBOM_SIGN_KEY` to the PEM contents.
+    #[arg(long = "sbom-sign-key")]
+    pub sbom_sign_key: Option<PathBuf>,
+
     /// Suppress non-essential output.
     #[arg(long)]
     pub quiet: bool,
@@ -210,4 +218,19 @@ pub struct ReportArgs {
     /// Output format.
     #[arg(long, value_enum, default_value_t = FormatArg::Table)]
     pub format: FormatArg,
+
+    /// Sign CycloneDX/VEX output with this Ed25519 PKCS#8 PEM private key (or `WARD_SBOM_SIGN_KEY`).
+    #[arg(long = "sbom-sign-key")]
+    pub sbom_sign_key: Option<PathBuf>,
+}
+
+/// Arguments for `ward verify-sbom`.
+#[derive(Debug, Args)]
+pub struct VerifyArgs {
+    /// Signed CycloneDX SBOM or VEX JSON file.
+    pub file: PathBuf,
+
+    /// Trusted Ed25519 public key (SPKI PEM). Without it only integrity is checked.
+    #[arg(long = "public-key")]
+    pub public_key: Option<PathBuf>,
 }

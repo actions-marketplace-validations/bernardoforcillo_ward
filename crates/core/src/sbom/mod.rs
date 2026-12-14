@@ -4,6 +4,7 @@ pub mod compliance;
 pub mod cyclonedx;
 pub mod native;
 pub mod purl;
+pub mod signature;
 pub mod spdx;
 
 pub use compliance::{compliance_warnings, Check, Profile};

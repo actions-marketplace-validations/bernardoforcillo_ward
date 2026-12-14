@@ -16,5 +16,6 @@ fn main() -> ExitCode {
         Commands::Doctor(args) => commands::doctor::run(args),
         Commands::Kev(args) => commands::kev::run(args),
         Commands::Report(args) => commands::report::run(args),
+        Commands::VerifySbom(args) => commands::verify::run(args),
     }
 }

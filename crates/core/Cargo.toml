@@ -12,9 +12,11 @@ keywords = ["sbom", "cyclonedx", "spdx", "osv", "security"]
 categories = ["development-tools"]
 
 [dependencies]
+base64.workspace = true
 chrono.workspace = true
 cvss.workspace = true
 dirs.workspace = true
+ed25519-dalek.workspace = true
 flate2.workspace = true
 rusqlite.workspace = true
 rustls.workspace = true

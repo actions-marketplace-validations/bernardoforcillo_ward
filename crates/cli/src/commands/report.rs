@@ -8,7 +8,7 @@ use ward_core::report::format_payload;
 use ward_core::sbom::bsi_compliance_warnings;
 
 use crate::cli::ReportArgs;
-use crate::commands::exit_with;
+use crate::commands::{exit_with, is_signable, load_sign_key, sign_payload};
 use crate::{guide, render};
 
 /// Execute `ward report`.
@@ -28,11 +28,25 @@ pub fn run(args: ReportArgs) -> ExitCode {
     };
 
     let format: OutputFormat = args.format.into();
+    let sign_key = match load_sign_key(args.sbom_sign_key.as_deref()) {
+        Ok(key) => key,
+        Err(msg) => return exit_with(2, Some(&msg)),
+    };
+    if sign_key.is_some() && !is_signable(format) {
+        eprintln!(
+            "warn: signing applies only to --format cyclonedx or vex; {} output stays unsigned.",
+            format.as_str()
+        );
+    }
     if format == OutputFormat::Table {
         render::print_table(&result);
     } else {
         match format_payload(&result, format) {
             Ok(payload) => {
+                let payload = match sign_payload(payload, format, sign_key.as_deref()) {
+                    Ok(p) => p,
+                    Err(msg) => return exit_with(2, Some(&msg)),
+                };
                 println!("{payload}");
                 if matches!(format, OutputFormat::Cyclonedx | OutputFormat::Spdx) {
                     for warning in bsi_compliance_warnings(&result.sbom) {

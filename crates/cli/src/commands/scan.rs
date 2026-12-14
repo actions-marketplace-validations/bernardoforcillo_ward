@@ -16,7 +16,7 @@ use ward_core::workspace::{run_workspace_scan, WorkspaceScanResult};
 use ward_core::{run_scan, ScanOptions};
 
 use crate::cli::{FormatArg, ScanArgs};
-use crate::commands::exit_with;
+use crate::commands::{exit_with, is_signable, load_sign_key, sign_payload};
 use crate::{guide, render};
 
 enum ScanOutcome {
@@ -60,8 +60,16 @@ impl ScanOutcome {
         }
     }
 
-    fn bsi_warnings(&self, profiles: &[Profile]) -> Vec<String> {
+    fn bsi_warnings(&self, profiles: &[Profile], signed: bool) -> Vec<String> {
         let check = |sbom: &ward_core::models::SbomDocument| {
+            // The signature is attached to the serialized output, not the in-memory document,
+            // so mark it here to keep the signature check truthful.
+            let mut sbom = sbom.clone();
+            if signed {
+                sbom.raw
+                    .insert("signature".to_string(), serde_json::Value::Bool(true));
+            }
+            let sbom = &sbom;
             if profiles.is_empty() {
                 bsi_compliance_warnings(sbom)
             } else {
@@ -141,6 +149,18 @@ pub fn run(args: ScanArgs) -> ExitCode {
         Err(msg) => return exit_with(2, Some(&msg)),
     };
 
+    let sign_key = match load_sign_key(args.sbom_sign_key.as_deref()) {
+        Ok(key) => key,
+        Err(msg) => return exit_with(2, Some(&msg)),
+    };
+    if sign_key.is_some() && !is_signable(format) && !args.quiet {
+        eprintln!(
+            "warn: signing applies only to --format cyclonedx or vex; {} output stays unsigned.",
+            format.as_str()
+        );
+    }
+    let signed = sign_key.is_some() && is_signable(format);
+
     let cache = match Cache::open_default() {
         Ok(c) => c,
         Err(err) => return exit_with(2, Some(&err.to_string())),
@@ -213,7 +233,21 @@ pub fn run(args: ScanArgs) -> ExitCode {
             outcome.print_table();
         }
     } else if let Some(path) = args.output {
-        if let Err(err) = outcome.write_output(format, &path) {
+        if signed {
+            let written = outcome
+                .format_payload(format)
+                .map_err(|e| e.to_string())
+                .and_then(|payload| sign_payload(payload, format, sign_key.as_deref()))
+                .and_then(|payload| {
+                    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                    std::fs::write(&path, payload).map_err(|e| e.to_string())
+                });
+            if let Err(msg) = written {
+                return exit_with(2, Some(&msg));
+            }
+        } else if let Err(err) = outcome.write_output(format, &path) {
             return exit_with(2, Some(&err.to_string()));
         }
         if !args.quiet {
@@ -222,6 +256,10 @@ pub fn run(args: ScanArgs) -> ExitCode {
     } else {
         match outcome.format_payload(format) {
             Ok(payload) => {
+                let payload = match sign_payload(payload, format, sign_key.as_deref()) {
+                    Ok(p) => p,
+                    Err(msg) => return exit_with(2, Some(&msg)),
+                };
                 if let Err(err) = write_stdout_payload(&payload) {
                     return exit_with(2, Some(&err.to_string()));
                 }
@@ -233,7 +271,7 @@ pub fn run(args: ScanArgs) -> ExitCode {
     if !args.quiet {
         if matches!(format, OutputFormat::Cyclonedx | OutputFormat::Spdx) {
             let profiles: Vec<Profile> = args.sbom_profile.iter().map(|p| (*p).into()).collect();
-            for warning in outcome.bsi_warnings(&profiles) {
+            for warning in outcome.bsi_warnings(&profiles, signed) {
                 eprintln!("warn: {warning}");
             }
         }
