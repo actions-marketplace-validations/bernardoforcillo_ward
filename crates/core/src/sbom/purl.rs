@@ -117,11 +117,11 @@ fn validate_and_canonicalize_purl(raw: &str) -> Option<String> {
     };
 
     let mut out = format!("pkg:{purl_type}/{}", segments.join("/"));
-    if let Some(ver) = version {
-        if !ver.is_empty() {
-            out.push('@');
-            out.push_str(ver);
-        }
+    if let Some(ver) = version
+        && !ver.is_empty()
+    {
+        out.push('@');
+        out.push_str(ver);
     }
     if let Some(q) = normalized_qualifiers {
         out.push('?');
@@ -180,10 +180,10 @@ pub fn synthesize_purl(component: &Map<String, Value>) -> Option<String> {
         return None;
     }
 
-    if let Some(bom_ref) = component.get("bom-ref").and_then(Value::as_str) {
-        if bom_ref.starts_with("pkg:") {
-            return normalize_purl(Some(bom_ref));
-        }
+    if let Some(bom_ref) = component.get("bom-ref").and_then(Value::as_str)
+        && bom_ref.starts_with("pkg:")
+    {
+        return normalize_purl(Some(bom_ref));
     }
 
     let cdx_type = component

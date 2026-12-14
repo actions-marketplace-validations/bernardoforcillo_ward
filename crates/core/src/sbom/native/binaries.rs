@@ -61,30 +61,30 @@ pub fn extract_go_buildinfo(bytes: &[u8]) -> Vec<Component> {
 
         if let Ok(line) = std::str::from_utf8(&bytes[start..end]) {
             let mut parts = line.split('\t');
-            if parts.next() == Some("dep") {
-                if let (Some(module), Some(version)) = (parts.next(), parts.next()) {
-                    if valid_go_module_path(module) && valid_go_version(version) {
-                        let purl = normalize_purl(Some(&format!("pkg:golang/{module}@{version}")));
-                        let skipped_reason = if purl.is_some() {
-                            None
-                        } else {
-                            Some("invalid or missing PURL".to_string())
-                        };
-                        out.push(Component {
-                            component_type: "library".to_string(),
-                            bom_ref: purl.clone(),
-                            name: module.to_string(),
-                            version: Some(version.to_string()),
-                            purl,
-                            supplier: None,
-                            licenses: Vec::new(),
-                            hashes: BTreeMap::new(),
-                            dependencies: Vec::new(),
-                            properties: BTreeMap::new(),
-                            skipped_reason,
-                        });
-                    }
-                }
+            if parts.next() == Some("dep")
+                && let (Some(module), Some(version)) = (parts.next(), parts.next())
+                && valid_go_module_path(module)
+                && valid_go_version(version)
+            {
+                let purl = normalize_purl(Some(&format!("pkg:golang/{module}@{version}")));
+                let skipped_reason = if purl.is_some() {
+                    None
+                } else {
+                    Some("invalid or missing PURL".to_string())
+                };
+                out.push(Component {
+                    component_type: "library".to_string(),
+                    bom_ref: purl.clone(),
+                    name: module.to_string(),
+                    version: Some(version.to_string()),
+                    purl,
+                    supplier: None,
+                    licenses: Vec::new(),
+                    hashes: BTreeMap::new(),
+                    dependencies: Vec::new(),
+                    properties: BTreeMap::new(),
+                    skipped_reason,
+                });
             }
         }
         pos = end.saturating_add(1);
@@ -141,12 +141,12 @@ pub fn extract_rust_auditable(bytes: &[u8]) -> Vec<Component> {
     if let Some(start) = bytes.windows(marker.len()).position(|w| w == marker) {
         let slice = &bytes[start..];
         let mut de = serde_json::Deserializer::from_slice(slice).into_iter::<Value>();
-        if let Some(Ok(val)) = de.next() {
-            if let Ok(raw) = serde_json::to_vec(&val) {
-                let parsed = parse_auditable_json(&raw);
-                if !parsed.is_empty() {
-                    return parsed;
-                }
+        if let Some(Ok(val)) = de.next()
+            && let Ok(raw) = serde_json::to_vec(&val)
+        {
+            let parsed = parse_auditable_json(&raw);
+            if !parsed.is_empty() {
+                return parsed;
             }
         }
     }

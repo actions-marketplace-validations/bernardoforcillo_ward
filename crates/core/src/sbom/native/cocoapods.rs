@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use crate::models::Component;
-use crate::sbom::native::util::make_library_component;
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::make_library_component;
 
 /// Parses CocoaPods `Podfile.lock` (`PODS:` section).
 #[derive(Debug, Default, Clone, Copy)]
@@ -33,21 +33,22 @@ impl LockfileParser for CocoaPodsLockParser {
                 in_pods = trimmed == "PODS:";
                 continue;
             }
-            if in_pods && indent == 2 {
-                if let Some(entry) = trimmed.strip_prefix("- ") {
-                    let clean = entry.trim_end_matches(':').trim().trim_matches(['"', '\'']);
-                    if let Some((name, rest)) = clean.split_once(" (") {
-                        if let Some(ver) = rest.strip_suffix(')') {
-                            let pod_name = name.split('/').next().unwrap_or(name).trim();
-                            let ver = ver.trim();
-                            if !pod_name.is_empty() && !ver.is_empty() {
-                                out.push(make_library_component(
-                                    pod_name,
-                                    ver,
-                                    &format!("pkg:cocoapods/{pod_name}@{ver}"),
-                                ));
-                            }
-                        }
+            if in_pods
+                && indent == 2
+                && let Some(entry) = trimmed.strip_prefix("- ")
+            {
+                let clean = entry.trim_end_matches(':').trim().trim_matches(['"', '\'']);
+                if let Some((name, rest)) = clean.split_once(" (")
+                    && let Some(ver) = rest.strip_suffix(')')
+                {
+                    let pod_name = name.split('/').next().unwrap_or(name).trim();
+                    let ver = ver.trim();
+                    if !pod_name.is_empty() && !ver.is_empty() {
+                        out.push(make_library_component(
+                            pod_name,
+                            ver,
+                            &format!("pkg:cocoapods/{pod_name}@{ver}"),
+                        ));
                     }
                 }
             }

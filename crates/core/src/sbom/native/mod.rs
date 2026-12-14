@@ -298,12 +298,12 @@ fn parse_zig_zon_root(content: &str) -> (Option<String>, Option<String>) {
                     name = Some(cleaned.to_string());
                 }
             }
-        } else if let Some(rest) = line.strip_prefix(".version") {
-            if let Some((_, rhs)) = rest.split_once('=') {
-                let cleaned = rhs.trim().trim_end_matches(',').trim().trim_matches('"');
-                if !cleaned.is_empty() && version.is_none() {
-                    version = Some(cleaned.to_string());
-                }
+        } else if let Some(rest) = line.strip_prefix(".version")
+            && let Some((_, rhs)) = rest.split_once('=')
+        {
+            let cleaned = rhs.trim().trim_end_matches(',').trim().trim_matches('"');
+            if !cleaned.is_empty() && version.is_none() {
+                version = Some(cleaned.to_string());
             }
         }
     }
@@ -325,25 +325,25 @@ fn detect_root_project_metadata(root: &Path) -> (Option<String>, Option<String>)
     }
 
     for json_manifest in ["package.json", "composer.json", "vcpkg.json"] {
-        if let Ok(content) = fs::read_to_string(base.join(json_manifest)) {
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
-                let name = val
-                    .get("name")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(ToString::to_string);
-                let ver = val
-                    .get("version")
-                    .or_else(|| val.get("version-semver"))
-                    .or_else(|| val.get("version-string"))
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(ToString::to_string);
-                if name.is_some() || ver.is_some() {
-                    return (name, ver);
-                }
+        if let Ok(content) = fs::read_to_string(base.join(json_manifest))
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&content)
+        {
+            let name = val
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            let ver = val
+                .get("version")
+                .or_else(|| val.get("version-semver"))
+                .or_else(|| val.get("version-string"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            if name.is_some() || ver.is_some() {
+                return (name, ver);
             }
         }
     }
@@ -381,14 +381,14 @@ fn detect_root_project_metadata(root: &Path) -> (Option<String>, Option<String>)
     if let Ok(entries) = fs::read_dir(base) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("csproj") {
-                if let Ok(content) = fs::read_to_string(&path) {
-                    let name = extract_xml_tag_value(&content, "PackageId")
-                        .or_else(|| extract_xml_tag_value(&content, "AssemblyName"));
-                    let ver = extract_xml_tag_value(&content, "Version");
-                    if name.is_some() || ver.is_some() {
-                        return (name, ver);
-                    }
+            if path.extension().and_then(|e| e.to_str()) == Some("csproj")
+                && let Ok(content) = fs::read_to_string(&path)
+            {
+                let name = extract_xml_tag_value(&content, "PackageId")
+                    .or_else(|| extract_xml_tag_value(&content, "AssemblyName"));
+                let ver = extract_xml_tag_value(&content, "Version");
+                if name.is_some() || ver.is_some() {
+                    return (name, ver);
                 }
             }
         }
@@ -580,10 +580,10 @@ impl NativeSbomScanner {
                     if let Ok(sum_content) = fs::read_to_string(go_sum_path) {
                         let sum_map = go_mod::parse_go_sum(&sum_content);
                         for comp in &mut out[start_len..] {
-                            if let Some(ver) = &comp.version {
-                                if let Some(hash) = sum_map.get(&(comp.name.clone(), ver.clone())) {
-                                    comp.hashes.insert("SHA-256".to_string(), hash.clone());
-                                }
+                            if let Some(ver) = &comp.version
+                                && let Some(hash) = sum_map.get(&(comp.name.clone(), ver.clone()))
+                            {
+                                comp.hashes.insert("SHA-256".to_string(), hash.clone());
                             }
                         }
                     }

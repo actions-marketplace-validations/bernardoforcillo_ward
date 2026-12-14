@@ -12,7 +12,7 @@ use crate::models::{KevEntry, SbomDocument, VulnMatch};
 use crate::osv::OsvBatchResult;
 use crate::paths::expand_tilde;
 use crate::sbom::native::container::parse_image_reference;
-use crate::sbom::{load_cyclonedx_file, parse_cyclonedx, NativeSbomScanner};
+use crate::sbom::{NativeSbomScanner, load_cyclonedx_file, parse_cyclonedx};
 use crate::{epss, euvd, kev, matcher, nvd, osv};
 
 /// Batch result returned by an [`AdvisoryProvider`].
@@ -147,10 +147,10 @@ pub fn apply_euvd_record(m: &mut VulnMatch, rec: euvd::EuvdRecord) {
     if m.cvss_v3.is_none() {
         m.cvss_v3 = rec.base_score;
     }
-    if m.severity.is_none() {
-        if let Some(score) = m.cvss_v3 {
-            m.severity = Some(matcher::severity_from_cvss(score));
-        }
+    if m.severity.is_none()
+        && let Some(score) = m.cvss_v3
+    {
+        m.severity = Some(matcher::severity_from_cvss(score));
     }
 }
 
@@ -161,15 +161,15 @@ pub struct NvdEnricher;
 impl MatchEnricher for NvdEnricher {
     fn enrich(&self, matches: &mut [VulnMatch]) {
         for m in matches {
-            if let (Some(cve_id), None) = (m.cve_id.as_deref(), m.cvss_v3) {
-                if let Some(payload) = nvd::enrich_cve(cve_id) {
-                    m.cvss_v3 = nvd::cvss_from_nvd(&payload);
-                }
+            if let (Some(cve_id), None) = (m.cve_id.as_deref(), m.cvss_v3)
+                && let Some(payload) = nvd::enrich_cve(cve_id)
+            {
+                m.cvss_v3 = nvd::cvss_from_nvd(&payload);
             }
-            if m.severity.is_none() {
-                if let Some(score) = m.cvss_v3 {
-                    m.severity = Some(matcher::severity_from_cvss(score));
-                }
+            if m.severity.is_none()
+                && let Some(score) = m.cvss_v3
+            {
+                m.severity = Some(matcher::severity_from_cvss(score));
             }
         }
     }
@@ -187,11 +187,11 @@ impl MatchEnricher for EpssEnricher {
         }
         let scores = epss::fetch_epss_batch(&cves);
         for m in matches {
-            if let Some(cve_id) = m.cve_id.as_deref() {
-                if let Some(score) = scores.get(&cve_id.to_ascii_uppercase()) {
-                    m.epss = Some(score.epss);
-                    m.epss_percentile = Some(score.percentile);
-                }
+            if let Some(cve_id) = m.cve_id.as_deref()
+                && let Some(score) = scores.get(&cve_id.to_ascii_uppercase())
+            {
+                m.epss = Some(score.epss);
+                m.epss_percentile = Some(score.percentile);
             }
         }
     }

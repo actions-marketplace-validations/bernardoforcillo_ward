@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use crate::models::Component;
-use crate::sbom::native::util::make_library_component;
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::make_library_component;
 
 /// Parses Elixir Hex `mix.lock` files.
 #[derive(Debug, Default, Clone, Copy)]

@@ -15,20 +15,20 @@ pub fn expand_tilde(raw: &str) -> PathBuf {
         if let Some(home) = dirs::home_dir() {
             return home;
         }
-    } else if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
-        if let Some(home) = dirs::home_dir() {
-            return home.join(rest);
-        }
+    } else if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\"))
+        && let Some(home) = dirs::home_dir()
+    {
+        return home.join(rest);
     }
     PathBuf::from(raw)
 }
 
 /// Return the Ward state directory (`WARD_HOME` or `~/.ward`).
 pub fn ward_home() -> PathBuf {
-    if let Ok(override_dir) = env::var("WARD_HOME") {
-        if !override_dir.trim().is_empty() {
-            return expand_tilde(&override_dir);
-        }
+    if let Ok(override_dir) = env::var("WARD_HOME")
+        && !override_dir.trim().is_empty()
+    {
+        return expand_tilde(&override_dir);
     }
     dirs::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
@@ -37,10 +37,10 @@ pub fn ward_home() -> PathBuf {
 
 /// Return the default SQLite cache path (`WARD_CACHE` or `$WARD_HOME/cache.db`).
 pub fn default_db_path() -> PathBuf {
-    if let Ok(override_path) = env::var("WARD_CACHE") {
-        if !override_path.trim().is_empty() {
-            return expand_tilde(&override_path);
-        }
+    if let Ok(override_path) = env::var("WARD_CACHE")
+        && !override_path.trim().is_empty()
+    {
+        return expand_tilde(&override_path);
     }
     ward_home().join("cache.db")
 }

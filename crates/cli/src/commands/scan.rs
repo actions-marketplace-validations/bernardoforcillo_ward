@@ -11,9 +11,9 @@ use ward_core::report::{
     format_payload, format_workspace_payload, infer_format_from_path, write_output,
     write_workspace_output,
 };
-use ward_core::sbom::{bsi_compliance_warnings, compliance_warnings, Profile};
-use ward_core::workspace::{run_workspace_scan, WorkspaceScanResult};
-use ward_core::{run_scan, ScanOptions};
+use ward_core::sbom::{Profile, bsi_compliance_warnings, compliance_warnings};
+use ward_core::workspace::{WorkspaceScanResult, run_workspace_scan};
+use ward_core::{ScanOptions, run_scan};
 
 use crate::cli::{FormatArg, ScanArgs};
 use crate::commands::{exit_with, is_signable, load_sign_key, sign_payload};

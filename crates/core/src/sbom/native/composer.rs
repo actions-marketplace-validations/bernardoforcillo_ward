@@ -6,8 +6,8 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::models::{Component, SbomEntity};
-use crate::sbom::native::util::{normalize_vcs_url, push_unique, VCS_URL_PROP};
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::{VCS_URL_PROP, normalize_vcs_url, push_unique};
 use crate::sbom::purl::normalize_purl;
 
 /// Parses PHP `composer.lock` files into normalized Composer components with dependency edges.
@@ -51,10 +51,9 @@ impl LockfileParser for ComposerLockParser {
                     .get("dist")
                     .and_then(|d| d.get("shasum"))
                     .and_then(Value::as_str)
+                    && !shasum.is_empty()
                 {
-                    if !shasum.is_empty() {
-                        hashes.insert("SHA-1".to_string(), shasum.to_string());
-                    }
+                    hashes.insert("SHA-1".to_string(), shasum.to_string());
                 }
                 let licenses: Vec<String> = obj
                     .get("license")
@@ -146,10 +145,10 @@ impl LockfileParser for ComposerLockParser {
         for (mut comp, requires) in parsed {
             let self_ref = comp.bom_ref.clone().or_else(|| comp.purl.clone());
             for req in requires {
-                if let Some(target_ref) = name_to_ref.get(&req) {
-                    if self_ref.as_deref() != Some(target_ref.as_str()) {
-                        push_unique(&mut comp.dependencies, target_ref.clone());
-                    }
+                if let Some(target_ref) = name_to_ref.get(&req)
+                    && self_ref.as_deref() != Some(target_ref.as_str())
+                {
+                    push_unique(&mut comp.dependencies, target_ref.clone());
                 }
             }
             out.push(comp);

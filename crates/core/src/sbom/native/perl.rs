@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use crate::models::Component;
-use crate::sbom::native::util::make_library_component;
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::make_library_component;
 
 /// Parses Perl `cpanfile.snapshot` distributions.
 #[derive(Debug, Default, Clone, Copy)]
@@ -33,23 +33,22 @@ impl LockfileParser for CpanSnapshotParser {
                 in_dists = trimmed == "DISTRIBUTIONS";
                 continue;
             }
-            if in_dists && indent == 2 {
-                if let Some((name, ver)) = trimmed.rsplit_once('-') {
-                    if !name.is_empty()
-                        && !ver.is_empty()
-                        && ver
-                            .chars()
-                            .next()
-                            .map(|c| c.is_ascii_digit() || c == 'v')
-                            .unwrap_or(false)
-                    {
-                        out.push(make_library_component(
-                            name,
-                            ver,
-                            &format!("pkg:cpan/{name}@{ver}"),
-                        ));
-                    }
-                }
+            if in_dists
+                && indent == 2
+                && let Some((name, ver)) = trimmed.rsplit_once('-')
+                && !name.is_empty()
+                && !ver.is_empty()
+                && ver
+                    .chars()
+                    .next()
+                    .map(|c| c.is_ascii_digit() || c == 'v')
+                    .unwrap_or(false)
+            {
+                out.push(make_library_component(
+                    name,
+                    ver,
+                    &format!("pkg:cpan/{name}@{ver}"),
+                ));
             }
         }
         out

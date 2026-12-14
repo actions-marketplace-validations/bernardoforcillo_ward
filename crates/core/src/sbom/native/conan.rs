@@ -6,8 +6,8 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::models::Component;
-use crate::sbom::native::util::{make_library_component, push_unique};
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::{make_library_component, push_unique};
 
 fn parse_conan_ref(reference: &str) -> Option<(String, String)> {
     let before_hash = reference.split('#').next()?.trim();
@@ -86,10 +86,10 @@ impl LockfileParser for ConanLockParser {
             for (mut comp, dep_ids) in parsed_nodes {
                 let self_ref = comp.bom_ref.clone().or_else(|| comp.purl.clone());
                 for dep_id in dep_ids {
-                    if let Some(target_ref) = node_ref_by_id.get(&dep_id) {
-                        if self_ref.as_deref() != Some(target_ref.as_str()) {
-                            push_unique(&mut comp.dependencies, target_ref.clone());
-                        }
+                    if let Some(target_ref) = node_ref_by_id.get(&dep_id)
+                        && self_ref.as_deref() != Some(target_ref.as_str())
+                    {
+                        push_unique(&mut comp.dependencies, target_ref.clone());
                     }
                 }
                 out.push(comp);

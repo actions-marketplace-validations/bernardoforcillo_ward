@@ -405,9 +405,9 @@ fn scan_pipeline_supports_custom_providers_and_enrichers() {
 
 #[test]
 fn workspace_discovers_and_scans_multilanguage_monorepo_without_double_counting() {
+    use ward_core::ScanOptions;
     use ward_core::models::EnrichMode;
     use ward_core::workspace::{discover_workspace, run_workspace_scan};
-    use ward_core::ScanOptions;
 
     let dir = tempdir().expect("tempdir");
     let root = dir.path();
@@ -517,14 +517,14 @@ fn workspace_discovers_and_scans_multilanguage_monorepo_without_double_counting(
 
 #[test]
 fn native_scanner_supports_extended_ecosystems_os_dbs_and_binaries() {
-    use flate2::write::ZlibEncoder;
     use flate2::Compression;
+    use flate2::write::ZlibEncoder;
     use std::io::Write;
+    use ward_core::sbom::NativeSbomScanner;
     use ward_core::sbom::native::binaries::inspect_binary_bytes;
     use ward_core::sbom::native::os_packages::{
         detect_os_distro, parse_apk_installed, parse_dpkg_status,
     };
-    use ward_core::sbom::NativeSbomScanner;
 
     let dir = tempdir().expect("tempdir");
 
@@ -647,10 +647,10 @@ fn native_scanner_supports_extended_ecosystems_os_dbs_and_binaries() {
 
 #[test]
 fn native_container_scanner_handles_docker_tar_whiteouts_and_oci_layout() {
-    use ward_core::sbom::native::container::{
-        parse_image_reference, split_image_name_version, ImageReference,
-    };
     use ward_core::sbom::NativeSbomScanner;
+    use ward_core::sbom::native::container::{
+        ImageReference, parse_image_reference, split_image_name_version,
+    };
 
     // Image reference parsing & name/version splitting
     assert_eq!(
@@ -1304,38 +1304,52 @@ fn embedded_dependency_graphs_arduino_platformio_zephyr_conan_opkg_espidf() {
     };
 
     // Arduino
-    assert!(deps_of("pkg:generic/arduino/WiFiNINA@1.8.14")
-        .contains(&"pkg:generic/arduino/arduino-avr@1.8.6".to_string()));
-    assert!(deps_of("pkg:generic/arduino/Adafruit-BME280@2.2.4")
-        .contains(&"pkg:generic/arduino/Adafruit-BusIO@1.16.1".to_string()));
+    assert!(
+        deps_of("pkg:generic/arduino/WiFiNINA@1.8.14")
+            .contains(&"pkg:generic/arduino/arduino-avr@1.8.6".to_string())
+    );
+    assert!(
+        deps_of("pkg:generic/arduino/Adafruit-BME280@2.2.4")
+            .contains(&"pkg:generic/arduino/Adafruit-BusIO@1.16.1".to_string())
+    );
 
     // PlatformIO
-    assert!(deps_of("pkg:github/bblanchon/ArduinoJson@7.0.4")
-        .contains(&"pkg:generic/platformio/espressif32@6.5.0".to_string()));
-    assert!(deps_of("pkg:generic/platformio/MyTelemetry@1.2.0")
-        .contains(&"pkg:github/bblanchon/ArduinoJson@7.0.4".to_string()));
+    assert!(
+        deps_of("pkg:github/bblanchon/ArduinoJson@7.0.4")
+            .contains(&"pkg:generic/platformio/espressif32@6.5.0".to_string())
+    );
+    assert!(
+        deps_of("pkg:generic/platformio/MyTelemetry@1.2.0")
+            .contains(&"pkg:github/bblanchon/ArduinoJson@7.0.4".to_string())
+    );
 
     // Zephyr
     let zephyr_deps = deps_of("pkg:generic/zephyr/zephyr@v3.6.0");
     assert!(zephyr_deps.contains(&"pkg:generic/zephyr/mbedtls@v3.5.2".to_string()));
     assert!(zephyr_deps.contains(&"pkg:generic/zephyr/cmsis@v5.9.0".to_string()));
-    assert!(deps_of("pkg:generic/zephyr/mbedtls@v3.5.2")
-        .contains(&"pkg:generic/zephyr/cmsis@v5.9.0".to_string()));
+    assert!(
+        deps_of("pkg:generic/zephyr/mbedtls@v3.5.2")
+            .contains(&"pkg:generic/zephyr/cmsis@v5.9.0".to_string())
+    );
 
     // Conan v1
     assert!(deps_of("pkg:conan/openssl@3.2.1").contains(&"pkg:conan/zlib@1.3.1".to_string()));
 
     // opkg
-    assert!(deps_of("pkg:generic/opkg/curl@8.6.0-1?arch=mips_24kc")
-        .contains(&"pkg:generic/opkg/libopenssl3@3.0.13-1?arch=mips_24kc".to_string()));
+    assert!(
+        deps_of("pkg:generic/opkg/curl@8.6.0-1?arch=mips_24kc")
+            .contains(&"pkg:generic/opkg/libopenssl3@3.0.13-1?arch=mips_24kc".to_string())
+    );
     assert!(
         deps_of("pkg:generic/opkg/libopenssl3@3.0.13-1?arch=mips_24kc")
             .contains(&"pkg:generic/opkg/zlib@1.3.1-1?arch=mips_24kc".to_string())
     );
 
     // ESP-IDF
-    assert!(deps_of("pkg:generic/espidf/espressif/mdns@1.2.3")
-        .contains(&"pkg:generic/espidf/espressif/esp_netif@1.0.2".to_string()));
+    assert!(
+        deps_of("pkg:generic/espidf/espressif/mdns@1.2.3")
+            .contains(&"pkg:generic/espidf/espressif/esp_netif@1.0.2".to_string())
+    );
 
     // Verify CycloneDX 1.6 & SPDX 2.3 serialization preserve the graph without unresolved placeholders
     let cdx = serialize_cyclonedx(&doc);
@@ -1450,14 +1464,22 @@ fn os_and_language_lockfile_dependency_graphs() {
             .clone()
     };
 
-    assert!(deps_of("pkg:deb/debian/curl@7.88.1-10?arch=amd64")
-        .contains(&"pkg:deb/debian/libssl3@3.0.11-1?arch=amd64".to_string()));
-    assert!(deps_of("pkg:apk/alpine/curl@8.5.0-r0?arch=x86_64")
-        .contains(&"pkg:apk/alpine/libssl3@3.1.4-r5?arch=x86_64".to_string()));
-    assert!(deps_of("pkg:composer/guzzlehttp/guzzle@7.8.1")
-        .contains(&"pkg:composer/psr/http-client@1.0.3".to_string()));
-    assert!(deps_of("pkg:nuget/Serilog.Sinks.Console@5.0.1")
-        .contains(&"pkg:nuget/Serilog@3.1.1".to_string()));
+    assert!(
+        deps_of("pkg:deb/debian/curl@7.88.1-10?arch=amd64")
+            .contains(&"pkg:deb/debian/libssl3@3.0.11-1?arch=amd64".to_string())
+    );
+    assert!(
+        deps_of("pkg:apk/alpine/curl@8.5.0-r0?arch=x86_64")
+            .contains(&"pkg:apk/alpine/libssl3@3.1.4-r5?arch=x86_64".to_string())
+    );
+    assert!(
+        deps_of("pkg:composer/guzzlehttp/guzzle@7.8.1")
+            .contains(&"pkg:composer/psr/http-client@1.0.3".to_string())
+    );
+    assert!(
+        deps_of("pkg:nuget/Serilog.Sinks.Console@5.0.1")
+            .contains(&"pkg:nuget/Serilog@3.1.1".to_string())
+    );
     assert!(deps_of("pkg:gem/rails@7.1.3").contains(&"pkg:gem/rack@3.0.9".to_string()));
     assert!(deps_of("pkg:pypi/requests@2.31.0").contains(&"pkg:pypi/urllib3@2.2.1".to_string()));
     assert!(deps_of("pkg:pypi/httpx@0.27.0").contains(&"pkg:pypi/anyio@4.3.0".to_string()));
@@ -1666,9 +1688,11 @@ fn bsi_tr_03183_2_cyclonedx_creator_supplier_licenses_and_properties() {
     assert!(acme_ext.iter().any(|r| {
         r["type"] == "distribution" && r["url"] == "https://crates.io/crates/acme-core/2.5.0"
     }));
-    assert!(acme_ext
-        .iter()
-        .any(|r| r["type"] == "vcs" && r["url"] == "https://github.com/acme/acme-core"));
+    assert!(
+        acme_ext
+            .iter()
+            .any(|r| r["type"] == "vcs" && r["url"] == "https://github.com/acme/acme-core")
+    );
 
     let arduino_comp = components
         .iter()
@@ -1676,11 +1700,13 @@ fn bsi_tr_03183_2_cyclonedx_creator_supplier_licenses_and_properties() {
         .expect("ArduinoJson");
     assert_eq!(arduino_comp["supplier"]["name"], "Benoit Blanchon");
     assert_eq!(arduino_comp["licenses"][0]["license"]["id"], "MIT");
-    assert!(!arduino_comp["properties"]
-        .as_array()
-        .expect("props")
-        .iter()
-        .any(|p| p["name"] == "ward:supplier:source"));
+    assert!(
+        !arduino_comp["properties"]
+            .as_array()
+            .expect("props")
+            .iter()
+            .any(|p| p["name"] == "ward:supplier:source")
+    );
 
     let mystery_comp = components
         .iter()
@@ -1689,34 +1715,44 @@ fn bsi_tr_03183_2_cyclonedx_creator_supplier_licenses_and_properties() {
     assert_eq!(mystery_comp["supplier"]["name"], "crates.io");
     // Unknown licenses are omitted in CycloneDX rather than written as NOASSERTION
     assert!(mystery_comp.get("licenses").is_none());
-    assert!(mystery_comp["properties"]
-        .as_array()
-        .expect("props")
-        .iter()
-        .any(|p| p["name"] == "ward:supplier:source" && p["value"] == "registry-fallback"));
-    assert!(mystery_comp["externalReferences"]
-        .as_array()
-        .expect("ext refs")
-        .iter()
-        .any(|r| r["type"] == "distribution"
-            && r["url"] == "https://crates.io/crates/mystery-crate/0.0.1"));
+    assert!(
+        mystery_comp["properties"]
+            .as_array()
+            .expect("props")
+            .iter()
+            .any(|p| p["name"] == "ward:supplier:source" && p["value"] == "registry-fallback")
+    );
+    assert!(
+        mystery_comp["externalReferences"]
+            .as_array()
+            .expect("ext refs")
+            .iter()
+            .any(|r| r["type"] == "distribution"
+                && r["url"] == "https://crates.io/crates/mystery-crate/0.0.1")
+    );
 
     let bsi_warnings = bsi_compliance_warnings(&doc);
     assert_eq!(bsi_warnings.len(), 2);
-    assert!(bsi_warnings
-        .iter()
-        .any(|w| w.contains("1 of 3 component(s) have no known license")));
-    assert!(bsi_warnings
-        .iter()
-        .any(|w| w.contains("1 of 3 component(s) have no explicit creator/author metadata")));
+    assert!(
+        bsi_warnings
+            .iter()
+            .any(|w| w.contains("1 of 3 component(s) have no known license"))
+    );
+    assert!(
+        bsi_warnings
+            .iter()
+            .any(|w| w.contains("1 of 3 component(s) have no explicit creator/author metadata"))
+    );
 
     let spdx = cyclonedx_to_spdx(&doc);
     let creators = spdx["creationInfo"]["creators"]
         .as_array()
         .expect("creators");
-    assert!(creators
-        .iter()
-        .any(|c| c == "Organization: Acme Security GmbH (sbom@acme.example)"));
+    assert!(
+        creators
+            .iter()
+            .any(|c| c == "Organization: Acme Security GmbH (sbom@acme.example)")
+    );
     let spdx_pkgs = spdx["packages"].as_array().expect("packages");
     assert!(spdx_pkgs
         .iter()
@@ -1804,8 +1840,8 @@ fn euvd_cache_persists_records_negative_hits_and_serves_offline() {
 
 #[test]
 fn multi_ecosystem_local_enrichment_npm_python_os_php_and_root_versions() {
-    use ward_core::sbom::native::os_packages::{parse_apk_installed, parse_dpkg_status};
     use ward_core::sbom::native::NativeSbomScanner;
+    use ward_core::sbom::native::os_packages::{parse_apk_installed, parse_dpkg_status};
 
     // 1. npm: package.json root version + node_modules enrichment (license, author, vcs)
     let npm_dir = tempdir().expect("npm dir");
@@ -1853,11 +1889,13 @@ fn multi_ecosystem_local_enrichment_npm_python_os_php_and_root_versions() {
         "john.david.dalton@gmail.com"
     );
     assert_eq!(lodash["licenses"][0]["license"]["id"], "MIT");
-    assert!(lodash["externalReferences"]
-        .as_array()
-        .expect("ext refs")
-        .iter()
-        .any(|r| r["type"] == "vcs" && r["url"] == "https://github.com/lodash/lodash"));
+    assert!(
+        lodash["externalReferences"]
+            .as_array()
+            .expect("ext refs")
+            .iter()
+            .any(|r| r["type"] == "vcs" && r["url"] == "https://github.com/lodash/lodash")
+    );
 
     // 2. Python: pyproject.toml root version + .venv dist-info METADATA enrichment
     let py_dir = tempdir().expect("py dir");
@@ -1887,11 +1925,13 @@ fn multi_ecosystem_local_enrichment_npm_python_os_php_and_root_versions() {
     let req = &py_cdx["components"][0];
     assert_eq!(req["supplier"]["name"], "Kenneth Reitz");
     assert_eq!(req["licenses"][0]["license"]["id"], "Apache-2.0");
-    assert!(req["externalReferences"]
-        .as_array()
-        .expect("ext refs")
-        .iter()
-        .any(|r| r["type"] == "vcs" && r["url"] == "https://github.com/psf/requests"));
+    assert!(
+        req["externalReferences"]
+            .as_array()
+            .expect("ext refs")
+            .iter()
+            .any(|r| r["type"] == "vcs" && r["url"] == "https://github.com/psf/requests")
+    );
 
     // 3. OS packages: dpkg Maintainer/Homepage, apk m:/U:/L:, opkg Maintainer/License
     let dpkg = parse_dpkg_status(
@@ -1949,11 +1989,13 @@ fn multi_ecosystem_local_enrichment_npm_python_os_php_and_root_versions() {
     let php_cdx = serialize_cyclonedx(&php_doc);
     assert_eq!(php_cdx["metadata"]["component"]["name"], "acme/shop");
     assert_eq!(php_cdx["metadata"]["component"]["version"], "4.2.0");
-    assert!(php_cdx["components"][0]["externalReferences"]
-        .as_array()
-        .expect("ext refs")
-        .iter()
-        .any(|r| r["type"] == "vcs" && r["url"] == "https://github.com/Seldaek/monolog"));
+    assert!(
+        php_cdx["components"][0]["externalReferences"]
+            .as_array()
+            .expect("ext refs")
+            .iter()
+            .any(|r| r["type"] == "vcs" && r["url"] == "https://github.com/Seldaek/monolog")
+    );
 
     // 5. pom.xml root version detection
     let java_dir = tempdir().expect("java dir");

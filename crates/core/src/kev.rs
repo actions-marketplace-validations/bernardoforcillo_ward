@@ -15,8 +15,7 @@ pub const KEV_URL: &str =
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
 
 /// Mirror URL on GitHub maintained by CISA.
-pub const KEV_FALLBACK_URL: &str =
-    "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json";
+pub const KEV_FALLBACK_URL: &str = "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json";
 
 /// Sources tried in order when refreshing CISA KEV.
 pub const KEV_SOURCES: [&str; 2] = [KEV_URL, KEV_FALLBACK_URL];
@@ -177,12 +176,11 @@ pub fn load_index(cache: &Cache, force_refresh: bool) -> Result<HashMap<String, 
         .map(|ts| Utc::now() - ts > Duration::hours(KEV_TTL_HOURS))
         .unwrap_or(true);
 
-    if stale || force_refresh {
-        if let Err(err) = refresh(cache) {
-            if cache.get_kev_catalog()?.is_none() {
-                return Err(err);
-            }
-        }
+    if (stale || force_refresh)
+        && let Err(err) = refresh(cache)
+        && cache.get_kev_catalog()?.is_none()
+    {
+        return Err(err);
     }
 
     let payload = cache.get_kev_catalog()?;

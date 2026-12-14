@@ -68,10 +68,10 @@ pub fn format_payload(result: &ScanResult, fmt: OutputFormat) -> Result<String> 
 
 /// Write a formatted payload to `path`.
 pub fn write_output(result: &ScanResult, fmt: OutputFormat, path: &Path) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
     }
     let payload = format_payload(result, fmt)?;
     fs::write(path, payload)?;
@@ -102,10 +102,10 @@ pub fn write_workspace_output(
     fmt: OutputFormat,
     path: &Path,
 ) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
     }
     let payload = format_workspace_payload(result, fmt)?;
     fs::write(path, payload)?;
@@ -114,10 +114,10 @@ pub fn write_workspace_output(
 
 /// Export a Markdown report to `path` (appending `.md` if no Markdown extension is present).
 pub fn export_report(result: &ScanResult, path: &Path) -> Result<PathBuf> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
     }
     let ext = path
         .extension()

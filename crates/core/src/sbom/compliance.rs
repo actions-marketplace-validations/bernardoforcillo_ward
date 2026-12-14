@@ -188,10 +188,14 @@ pub fn run_check(check: Check, document: &SbomDocument) -> Option<String> {
         Check::DocumentProduct => (document.metadata.name.is_none()
             || document.metadata.version.is_none())
         .then(|| "described product name or version is missing.".to_string()),
-        Check::TopLevelDependencies => (total > 0 && effective_root_dependencies(document).is_empty())
-            .then(|| "root product lists no top-level dependencies.".to_string()),
+        Check::TopLevelDependencies => (total > 0
+            && effective_root_dependencies(document).is_empty())
+        .then(|| "root product lists no top-level dependencies.".to_string()),
         Check::TransitiveDependencies => (total > 1
-            && document.components.iter().all(|c| c.dependencies.is_empty()))
+            && document
+                .components
+                .iter()
+                .all(|c| c.dependencies.is_empty()))
         .then(|| {
             "no component lists its own dependencies; the SBOM is not transitive (top-level only)."
                 .to_string()

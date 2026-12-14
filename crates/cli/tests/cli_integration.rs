@@ -1,7 +1,7 @@
 use std::fs;
 use std::process::Command;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tempfile::tempdir;
 use ward_core::cache::Cache;
 
@@ -237,10 +237,12 @@ fn scan_workspace_multilanguage_monorepo_json_and_spdx() {
     assert_eq!(spdx["spdxVersion"], "SPDX-2.3");
     // 1 root package + 2 workspace components
     assert_eq!(spdx["packages"].as_array().expect("packages").len(), 3);
-    assert!(!spdx["relationships"]
-        .as_array()
-        .expect("relationships")
-        .is_empty());
+    assert!(
+        !spdx["relationships"]
+            .as_array()
+            .expect("relationships")
+            .is_empty()
+    );
 }
 
 #[test]

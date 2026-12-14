@@ -5,8 +5,8 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::models::Component;
-use crate::sbom::native::util::make_library_component;
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::make_library_component;
 
 /// Parses R `renv.lock` JSON lockfiles (`Packages`).
 #[derive(Debug, Default, Clone, Copy)]
@@ -34,14 +34,15 @@ impl LockfileParser for RenvLockParser {
                 .get("Package")
                 .and_then(Value::as_str)
                 .unwrap_or(key.as_str());
-            if let Some(ver) = val.get("Version").and_then(Value::as_str) {
-                if !name.is_empty() && !ver.is_empty() {
-                    out.push(make_library_component(
-                        name,
-                        ver,
-                        &format!("pkg:cran/{name}@{ver}"),
-                    ));
-                }
+            if let Some(ver) = val.get("Version").and_then(Value::as_str)
+                && !name.is_empty()
+                && !ver.is_empty()
+            {
+                out.push(make_library_component(
+                    name,
+                    ver,
+                    &format!("pkg:cran/{name}@{ver}"),
+                ));
             }
         }
         out

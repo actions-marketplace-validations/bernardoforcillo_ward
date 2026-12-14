@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use crate::models::Component;
-use crate::sbom::native::util::make_library_component;
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::make_library_component;
 
 /// Parses Julia `Manifest.toml` (`[[deps.<Name>]]` or `[[<Name>]]`).
 #[derive(Debug, Default, Clone, Copy)]
@@ -35,17 +35,17 @@ impl LockfileParser for JuliaManifestParser {
                 };
                 continue;
             }
-            if let (Some(ref name), Some(rest)) = (&current_name, line.strip_prefix("version")) {
-                if let Some((_, rhs)) = rest.split_once('=') {
-                    let ver = rhs.trim().trim_matches('"');
-                    if !ver.is_empty() {
-                        out.push(make_library_component(
-                            name,
-                            ver,
-                            &format!("pkg:generic/julia/{name}@{ver}"),
-                        ));
-                        current_name = None;
-                    }
+            if let (Some(name), Some(rest)) = (&current_name, line.strip_prefix("version"))
+                && let Some((_, rhs)) = rest.split_once('=')
+            {
+                let ver = rhs.trim().trim_matches('"');
+                if !ver.is_empty() {
+                    out.push(make_library_component(
+                        name,
+                        ver,
+                        &format!("pkg:generic/julia/{name}@{ver}"),
+                    ));
+                    current_name = None;
                 }
             }
         }

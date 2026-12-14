@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::models::Component;
-use crate::sbom::native::util::{dep_placeholder, make_library_component, push_unique};
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::{dep_placeholder, make_library_component, push_unique};
 
 /// Parses Zephyr RTOS `west.yml` manifest projects (`name`, `revision`, and `import:` relationships).
 #[derive(Debug, Default, Clone, Copy)]
@@ -101,10 +101,11 @@ impl LockfileParser for ZephyrWestParser {
         for (idx, proj) in projects.iter().enumerate() {
             if proj.has_import {
                 for (other_idx, other_ref) in all_refs.iter().enumerate() {
-                    if other_idx != idx && !projects[other_idx].has_import {
-                        if let Some(r) = other_ref {
-                            push_unique(&mut components[idx].dependencies, r.clone());
-                        }
+                    if other_idx != idx
+                        && !projects[other_idx].has_import
+                        && let Some(r) = other_ref
+                    {
+                        push_unique(&mut components[idx].dependencies, r.clone());
                     }
                 }
             }

@@ -16,7 +16,8 @@ const PROXY_ENV_KEYS: [&str; 8] = [
 
 fn clear_proxy_env() {
     for key in PROXY_ENV_KEYS {
-        std::env::remove_var(key);
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::remove_var(key) };
     }
 }
 
@@ -34,8 +35,10 @@ fn http_proxy_env_resolution_honors_https_proxy_and_no_proxy() {
     clear_proxy_env();
     assert!(proxy_from_env().is_none());
 
-    std::env::set_var("HTTPS_PROXY", "http://corp-proxy.local:8443");
-    std::env::set_var("NO_PROXY", "registry.internal.corp,localhost");
+    // FIXME: Audit that the environment access only happens in single-threaded code.
+    unsafe { std::env::set_var("HTTPS_PROXY", "http://corp-proxy.local:8443") };
+    // FIXME: Audit that the environment access only happens in single-threaded code.
+    unsafe { std::env::set_var("NO_PROXY", "registry.internal.corp,localhost") };
 
     let proxy = proxy_from_env().expect("proxy should be loaded from HTTPS_PROXY");
     assert_eq!(proxy.uri().host(), Some("corp-proxy.local"));

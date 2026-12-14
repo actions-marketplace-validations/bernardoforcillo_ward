@@ -1,6 +1,6 @@
 //! Scan history, components, and vulnerability match persistence.
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{OptionalExtension, params};
 
 use crate::cache::Cache;
 use crate::error::{Result, WardError};

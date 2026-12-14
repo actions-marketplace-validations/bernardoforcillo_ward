@@ -197,11 +197,7 @@ fn expand_member_pattern(root: &Path, pattern: &str) -> Vec<PathBuf> {
             .flatten()
             .filter_map(|e| {
                 let p = e.path();
-                if p.is_dir() {
-                    Some(p)
-                } else {
-                    None
-                }
+                if p.is_dir() { Some(p) } else { None }
             })
             .collect();
     }

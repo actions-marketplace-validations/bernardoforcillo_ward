@@ -4,7 +4,7 @@
 //! software version; vulnerability status changes over time and belongs in a separate VEX
 //! document that references the SBOM by serial number and version.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::models::{SbomDocument, ScanResult, VulnMatch};

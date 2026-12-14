@@ -6,8 +6,8 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::models::Component;
-use crate::sbom::native::util::make_library_component;
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::make_library_component;
 
 /// Parses C/C++ `vcpkg.json` manifests (pinned `overrides` and versioned `dependencies`).
 #[derive(Debug, Default, Clone, Copy)]
@@ -45,15 +45,15 @@ impl LockfileParser for VcpkgManifestParser {
 
         if let Some(deps) = root.get("dependencies").and_then(Value::as_array) {
             for dep in deps {
-                if let Some(obj) = dep.as_object() {
-                    if let (Some(name), Some(ver)) = (
+                if let Some(obj) = dep.as_object()
+                    && let (Some(name), Some(ver)) = (
                         obj.get("name").and_then(Value::as_str),
                         obj.get("version>=").and_then(Value::as_str),
-                    ) {
-                        versions
-                            .entry(name.to_string())
-                            .or_insert_with(|| ver.to_string());
-                    }
+                    )
+                {
+                    versions
+                        .entry(name.to_string())
+                        .or_insert_with(|| ver.to_string());
                 }
             }
         }

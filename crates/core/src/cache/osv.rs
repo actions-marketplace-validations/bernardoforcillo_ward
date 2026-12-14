@@ -1,7 +1,7 @@
 //! OSV query and vulnerability detail persistence with TTL and stale-offline support.
 
 use chrono::{DateTime, Duration, Utc};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 
 use crate::cache::{Cache, OSV_TTL_HOURS};

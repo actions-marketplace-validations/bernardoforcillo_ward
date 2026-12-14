@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::models::Component;
-use crate::sbom::native::util::{make_library_component, push_unique};
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::{make_library_component, push_unique};
 
 /// Parses ESP-IDF Component Manager `dependencies.lock` YAML files.
 #[derive(Debug, Default, Clone, Copy)]
@@ -76,18 +76,19 @@ impl LockfileParser for EspIdfLockParser {
                 }
                 continue;
             }
-            if in_nested_deps && indent == 6 {
-                if let Some(comp) = &mut current {
-                    if let Some(dep_name) = trimmed.strip_suffix(':') {
-                        let dep = dep_name.trim().trim_matches(['"', '\'']);
-                        if !dep.is_empty() {
-                            push_unique(&mut comp.deps, dep.to_string());
-                        }
-                    } else if let Some(rest) = trimmed.strip_prefix("- name:") {
-                        let dep = rest.trim().trim_matches(['"', '\'']);
-                        if !dep.is_empty() {
-                            push_unique(&mut comp.deps, dep.to_string());
-                        }
+            if in_nested_deps
+                && indent == 6
+                && let Some(comp) = &mut current
+            {
+                if let Some(dep_name) = trimmed.strip_suffix(':') {
+                    let dep = dep_name.trim().trim_matches(['"', '\'']);
+                    if !dep.is_empty() {
+                        push_unique(&mut comp.deps, dep.to_string());
+                    }
+                } else if let Some(rest) = trimmed.strip_prefix("- name:") {
+                    let dep = rest.trim().trim_matches(['"', '\'']);
+                    if !dep.is_empty() {
+                        push_unique(&mut comp.deps, dep.to_string());
                     }
                 }
             }
@@ -118,10 +119,10 @@ impl LockfileParser for EspIdfLockParser {
         for (mut comp, deps) in components {
             let self_ref = comp.bom_ref.clone().or_else(|| comp.purl.clone());
             for dep in deps {
-                if let Some(target_ref) = name_to_ref.get(&dep) {
-                    if self_ref.as_deref() != Some(target_ref.as_str()) {
-                        push_unique(&mut comp.dependencies, target_ref.clone());
-                    }
+                if let Some(target_ref) = name_to_ref.get(&dep)
+                    && self_ref.as_deref() != Some(target_ref.as_str())
+                {
+                    push_unique(&mut comp.dependencies, target_ref.clone());
                 }
             }
             out.push(comp);

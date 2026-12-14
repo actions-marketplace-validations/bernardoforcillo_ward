@@ -5,8 +5,8 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::models::{Component, SbomEntity};
-use crate::sbom::native::util::{dep_placeholder, make_library_component, push_unique};
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::{dep_placeholder, make_library_component, push_unique};
 
 fn parse_pio_dep(entry: &str) -> Option<Component> {
     let cleaned = entry.split(';').next()?.trim().trim_matches(['"', '\'']);
@@ -88,17 +88,15 @@ impl LockfileParser for PlatformIoParser {
                         }
                     } else {
                         in_lib_deps = false;
-                        if key == "platform" {
-                            if let Some(c) = parse_pio_dep(v) {
-                                env_platforms.push(c);
-                            }
+                        if key == "platform"
+                            && let Some(c) = parse_pio_dep(v)
+                        {
+                            env_platforms.push(c);
                         }
                     }
                 }
-            } else if in_lib_deps {
-                if let Some(c) = parse_pio_dep(trimmed) {
-                    env_libs.push(c);
-                }
+            } else if in_lib_deps && let Some(c) = parse_pio_dep(trimmed) {
+                env_libs.push(c);
             }
         }
         flush_section(&mut out, &mut env_platforms, &mut env_libs);
@@ -151,24 +149,24 @@ impl LockfileParser for PlatformIoLibraryJsonParser {
         }
         if let Some(authors) = root.get("authors") {
             let first = authors.as_array().and_then(|a| a.first()).or(Some(authors));
-            if let Some(obj) = first.and_then(Value::as_object) {
-                if let Some(a_name) = obj.get("name").and_then(Value::as_str) {
-                    let a_name = a_name.trim();
-                    if !a_name.is_empty() {
-                        comp.supplier = Some(SbomEntity {
-                            name: a_name.to_string(),
-                            email: obj
-                                .get("email")
-                                .and_then(Value::as_str)
-                                .map(|s| s.trim().to_string())
-                                .filter(|s| !s.is_empty()),
-                            url: obj
-                                .get("url")
-                                .and_then(Value::as_str)
-                                .map(|s| s.trim().to_string())
-                                .filter(|s| !s.is_empty()),
-                        });
-                    }
+            if let Some(obj) = first.and_then(Value::as_object)
+                && let Some(a_name) = obj.get("name").and_then(Value::as_str)
+            {
+                let a_name = a_name.trim();
+                if !a_name.is_empty() {
+                    comp.supplier = Some(SbomEntity {
+                        name: a_name.to_string(),
+                        email: obj
+                            .get("email")
+                            .and_then(Value::as_str)
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty()),
+                        url: obj
+                            .get("url")
+                            .and_then(Value::as_str)
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty()),
+                    });
                 }
             }
         }
@@ -185,20 +183,20 @@ impl LockfileParser for PlatformIoLibraryJsonParser {
                                     dep_placeholder("platformio", dep_name),
                                 );
                             }
-                        } else if let Some(obj) = item.as_object() {
-                            if let Some(dep_name) = obj.get("name").and_then(Value::as_str) {
-                                let full_name = match obj.get("owner").and_then(Value::as_str) {
-                                    Some(owner) if !owner.trim().is_empty() => {
-                                        format!("{}/{}", owner.trim(), dep_name.trim())
-                                    }
-                                    _ => dep_name.trim().to_string(),
-                                };
-                                if !full_name.is_empty() {
-                                    push_unique(
-                                        &mut comp.dependencies,
-                                        dep_placeholder("platformio", &full_name),
-                                    );
+                        } else if let Some(obj) = item.as_object()
+                            && let Some(dep_name) = obj.get("name").and_then(Value::as_str)
+                        {
+                            let full_name = match obj.get("owner").and_then(Value::as_str) {
+                                Some(owner) if !owner.trim().is_empty() => {
+                                    format!("{}/{}", owner.trim(), dep_name.trim())
                                 }
+                                _ => dep_name.trim().to_string(),
+                            };
+                            if !full_name.is_empty() {
+                                push_unique(
+                                    &mut comp.dependencies,
+                                    dep_placeholder("platformio", &full_name),
+                                );
                             }
                         }
                     }

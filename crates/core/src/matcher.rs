@@ -43,10 +43,10 @@ fn parse_cvss_score(raw: &Value) -> Option<f64> {
     if let Ok(num) = text.parse::<f64>() {
         return Some(num);
     }
-    if text.starts_with("CVSS:3.") {
-        if let Ok(v3) = cvss::v3::Vector::from_str(text) {
-            return Some(v3.score().value());
-        }
+    if text.starts_with("CVSS:3.")
+        && let Ok(v3) = cvss::v3::Vector::from_str(text)
+    {
+        return Some(v3.score().value());
     }
     None
 }
@@ -65,13 +65,13 @@ fn extract_severity(vuln: &Value) -> (Option<String>, Option<f64>) {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_ascii_uppercase();
-            if typ.starts_with("CVSS") {
-                if let Some(score) = obj.get("score").and_then(parse_cvss_score) {
-                    best_score = Some(match best_score {
-                        Some(prev) if prev >= score => prev,
-                        _ => score,
-                    });
-                }
+            if typ.starts_with("CVSS")
+                && let Some(score) = obj.get("score").and_then(parse_cvss_score)
+            {
+                best_score = Some(match best_score {
+                    Some(prev) if prev >= score => prev,
+                    _ => score,
+                });
             }
         }
     }

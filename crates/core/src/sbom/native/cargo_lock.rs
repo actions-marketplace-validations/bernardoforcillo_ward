@@ -5,8 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::models::Component;
-use crate::sbom::native::util::{normalize_vcs_url, parse_author_entity, VCS_URL_PROP};
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::{VCS_URL_PROP, normalize_vcs_url, parse_author_entity};
 use crate::sbom::purl::normalize_purl;
 
 /// Parses Rust `Cargo.lock` files into normalized Cargo components with dependencies and checksums.
@@ -169,10 +169,10 @@ impl LockfileParser for CargoLockParser {
                 } else {
                     by_name.get(dep_name).and_then(|list| list.first()).cloned()
                 };
-                if let Some(dep_purl) = resolved {
-                    if !dependencies.contains(&dep_purl) {
-                        dependencies.push(dep_purl);
-                    }
+                if let Some(dep_purl) = resolved
+                    && !dependencies.contains(&dep_purl)
+                {
+                    dependencies.push(dep_purl);
                 }
             }
 
@@ -285,16 +285,16 @@ fn parse_cargo_manifest_sections(content: &str) -> (CargoManifestMeta, CargoMani
 }
 
 fn apply_manifest_meta(comp: &mut Component, meta: &CargoManifestMeta) {
-    if comp.licenses.is_empty() {
-        if let Some(lic) = &meta.license {
-            comp.licenses.push(lic.clone());
-        }
+    if comp.licenses.is_empty()
+        && let Some(lic) = &meta.license
+    {
+        comp.licenses.push(lic.clone());
     }
     let url = meta.repository.clone().or_else(|| meta.homepage.clone());
-    if comp.supplier.is_none() {
-        if let Some(first_author) = meta.authors.first() {
-            comp.supplier = parse_author_entity(first_author, url.clone());
-        }
+    if comp.supplier.is_none()
+        && let Some(first_author) = meta.authors.first()
+    {
+        comp.supplier = parse_author_entity(first_author, url.clone());
     }
     if let Some(repo) = meta.repository.as_deref().and_then(normalize_vcs_url) {
         comp.properties
@@ -317,33 +317,34 @@ fn collect_local_cargo_manifests(
             continue;
         };
         if ft.is_dir() {
-            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                if matches!(
+            if let Some(name) = path.file_name().and_then(|n| n.to_str())
+                && matches!(
                     name,
                     "target" | ".git" | "node_modules" | ".venv" | "venv" | "dist" | "build"
-                ) {
-                    continue;
-                }
+                )
+            {
+                continue;
             }
             collect_local_cargo_manifests(&path, ws_defaults, out);
-        } else if ft.is_file() && path.file_name().and_then(|n| n.to_str()) == Some("Cargo.toml") {
-            if let Ok(text) = fs::read_to_string(&path) {
-                let (mut pkg, _) = parse_cargo_manifest_sections(&text);
-                if pkg.license_workspace && pkg.license.is_none() {
-                    pkg.license = ws_defaults.license.clone();
-                }
-                if pkg.authors_workspace && pkg.authors.is_empty() {
-                    pkg.authors = ws_defaults.authors.clone();
-                }
-                if pkg.repository_workspace && pkg.repository.is_none() {
-                    pkg.repository = ws_defaults.repository.clone();
-                }
-                if pkg.homepage_workspace && pkg.homepage.is_none() {
-                    pkg.homepage = ws_defaults.homepage.clone();
-                }
-                if let Some(name) = pkg.name.clone() {
-                    out.insert(name, pkg);
-                }
+        } else if ft.is_file()
+            && path.file_name().and_then(|n| n.to_str()) == Some("Cargo.toml")
+            && let Ok(text) = fs::read_to_string(&path)
+        {
+            let (mut pkg, _) = parse_cargo_manifest_sections(&text);
+            if pkg.license_workspace && pkg.license.is_none() {
+                pkg.license = ws_defaults.license.clone();
+            }
+            if pkg.authors_workspace && pkg.authors.is_empty() {
+                pkg.authors = ws_defaults.authors.clone();
+            }
+            if pkg.repository_workspace && pkg.repository.is_none() {
+                pkg.repository = ws_defaults.repository.clone();
+            }
+            if pkg.homepage_workspace && pkg.homepage.is_none() {
+                pkg.homepage = ws_defaults.homepage.clone();
+            }
+            if let Some(name) = pkg.name.clone() {
+                out.insert(name, pkg);
             }
         }
     }

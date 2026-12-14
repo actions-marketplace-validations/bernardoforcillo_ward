@@ -6,10 +6,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::models::{Component, SbomEntity};
-use crate::sbom::native::util::{
-    normalize_vcs_url, parse_author_entity, push_unique, VCS_URL_PROP,
-};
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::{
+    VCS_URL_PROP, normalize_vcs_url, parse_author_entity, push_unique,
+};
 use crate::sbom::purl::normalize_purl;
 
 fn normalize_pypi_name(name: &str) -> String {
@@ -119,15 +119,15 @@ fn extract_uv_inline_dep_names(line: &str) -> Vec<String> {
         let trimmed = after.trim_start();
         if let Some(after_eq) = trimmed.strip_prefix('=') {
             let after_eq = after_eq.trim_start();
-            if let Some(after_quote) = after_eq.strip_prefix('"') {
-                if let Some(end) = after_quote.find('"') {
-                    let dep = &after_quote[..end];
-                    if !dep.is_empty() {
-                        names.push(normalize_pypi_name(dep));
-                    }
-                    rest = &after_quote[end + 1..];
-                    continue;
+            if let Some(after_quote) = after_eq.strip_prefix('"')
+                && let Some(end) = after_quote.find('"')
+            {
+                let dep = &after_quote[..end];
+                if !dep.is_empty() {
+                    names.push(normalize_pypi_name(dep));
                 }
+                rest = &after_quote[end + 1..];
+                continue;
             }
         }
         rest = after;
@@ -264,10 +264,10 @@ impl LockfileParser for PythonTomlLockParser {
         for (mut comp, dep_names) in parsed {
             let self_ref = comp.bom_ref.clone().or_else(|| comp.purl.clone());
             for dep in dep_names {
-                if let Some(target_ref) = name_to_ref.get(&dep) {
-                    if self_ref.as_deref() != Some(target_ref.as_str()) {
-                        push_unique(&mut comp.dependencies, target_ref.clone());
-                    }
+                if let Some(target_ref) = name_to_ref.get(&dep)
+                    && self_ref.as_deref() != Some(target_ref.as_str())
+                {
+                    push_unique(&mut comp.dependencies, target_ref.clone());
                 }
             }
             out.push(comp);
@@ -438,10 +438,10 @@ pub(crate) fn enrich_python_components_from_venv(root: &Path, components: &mut [
             if !dir_name.ends_with(".dist-info") {
                 continue;
             }
-            if let Ok(text) = fs::read_to_string(path.join("METADATA")) {
-                if let Some((pkg_name, meta)) = parse_dist_info_metadata(&text) {
-                    meta_map.entry(pkg_name).or_insert(meta);
-                }
+            if let Ok(text) = fs::read_to_string(path.join("METADATA"))
+                && let Some((pkg_name, meta)) = parse_dist_info_metadata(&text)
+            {
+                meta_map.entry(pkg_name).or_insert(meta);
             }
         }
     }
@@ -463,10 +463,10 @@ pub(crate) fn enrich_python_components_from_venv(root: &Path, components: &mut [
         let Some(meta) = meta_map.get(&key) else {
             continue;
         };
-        if comp.licenses.is_empty() {
-            if let Some(lic) = &meta.license {
-                comp.licenses.push(lic.clone());
-            }
+        if comp.licenses.is_empty()
+            && let Some(lic) = &meta.license
+        {
+            comp.licenses.push(lic.clone());
         }
         if comp.supplier.is_none() {
             comp.supplier = meta.supplier.clone();

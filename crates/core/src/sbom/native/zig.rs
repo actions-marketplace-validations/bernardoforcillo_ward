@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use crate::models::Component;
-use crate::sbom::native::util::make_library_component;
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::make_library_component;
 
 fn extract_version_from_url(url: &str) -> Option<String> {
     let file = url.rsplit('/').next()?;
@@ -60,17 +60,17 @@ impl LockfileParser for ZigZonParser {
                 }
                 continue;
             }
-            if let (Some(ref name), Some(rest)) = (&current_dep, line.strip_prefix(".url")) {
-                if let Some((_, rhs)) = rest.split_once('=') {
-                    let url = rhs.trim().trim_end_matches(',').trim_matches('"');
-                    if let Some(ver) = extract_version_from_url(url) {
-                        out.push(make_library_component(
-                            name,
-                            &ver,
-                            &format!("pkg:generic/zig/{name}@{ver}"),
-                        ));
-                        current_dep = None;
-                    }
+            if let (Some(name), Some(rest)) = (&current_dep, line.strip_prefix(".url"))
+                && let Some((_, rhs)) = rest.split_once('=')
+            {
+                let url = rhs.trim().trim_end_matches(',').trim_matches('"');
+                if let Some(ver) = extract_version_from_url(url) {
+                    out.push(make_library_component(
+                        name,
+                        &ver,
+                        &format!("pkg:generic/zig/{name}@{ver}"),
+                    ));
+                    current_dep = None;
                 }
             }
         }

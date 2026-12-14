@@ -15,7 +15,7 @@ pub fn run(args: VerifyArgs) -> ExitCode {
             return exit_with(
                 2,
                 Some(&format!("cannot read '{}': {err}", args.file.display())),
-            )
+            );
         }
     };
     let trusted = match args.public_key.as_deref().map(std::fs::read_to_string) {

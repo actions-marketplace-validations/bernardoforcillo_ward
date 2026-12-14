@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use crate::models::Component;
-use crate::sbom::native::util::{decode_base64, encode_hex};
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::{decode_base64, encode_hex};
 use crate::sbom::purl::normalize_purl;
 
 /// Parses Go `go.mod` `require` directives into normalized Golang components.
@@ -103,10 +103,10 @@ impl LockfileParser for GoModParser {
                 }
                 continue;
             }
-            if let Some(rest) = line.strip_prefix("require ") {
-                if let Some(comp) = parse_require_entry(rest) {
-                    out.push(comp);
-                }
+            if let Some(rest) = line.strip_prefix("require ")
+                && let Some(comp) = parse_require_entry(rest)
+            {
+                out.push(comp);
             }
         }
         out

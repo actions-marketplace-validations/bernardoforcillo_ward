@@ -5,8 +5,8 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::models::Component;
-use crate::sbom::native::util::make_library_component;
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::make_library_component;
 
 /// Parses Swift Package Manager `Package.resolved` (v1 & v2 JSON).
 #[derive(Debug, Default, Clone, Copy)]
@@ -44,10 +44,11 @@ impl LockfileParser for SwiftResolvedParser {
                 .get("state")
                 .and_then(|s| s.get("version"))
                 .and_then(Value::as_str);
-            if let (Some(n), Some(v)) = (name, version) {
-                if !n.is_empty() && !v.is_empty() {
-                    out.push(make_library_component(n, v, &format!("pkg:swift/{n}@{v}")));
-                }
+            if let (Some(n), Some(v)) = (name, version)
+                && !n.is_empty()
+                && !v.is_empty()
+            {
+                out.push(make_library_component(n, v, &format!("pkg:swift/{n}@{v}")));
             }
         }
         out

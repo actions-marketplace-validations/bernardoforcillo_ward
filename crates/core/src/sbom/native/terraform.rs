@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use crate::models::Component;
-use crate::sbom::native::util::make_library_component;
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::make_library_component;
 
 /// Parses Terraform `.terraform.lock.hcl` provider blocks.
 #[derive(Debug, Default, Clone, Copy)]
@@ -26,11 +26,11 @@ impl LockfileParser for TerraformLockParser {
         for raw_line in content.lines() {
             let line = raw_line.split('#').next().unwrap_or("").trim();
             if let Some(rest) = line.strip_prefix("provider ") {
-                if let Some(start) = rest.find('"') {
-                    if let Some(end) = rest[start + 1..].find('"') {
-                        let full = &rest[start + 1..start + 1 + end];
-                        current_provider = Some(full.to_string());
-                    }
+                if let Some(start) = rest.find('"')
+                    && let Some(end) = rest[start + 1..].find('"')
+                {
+                    let full = &rest[start + 1..start + 1 + end];
+                    current_provider = Some(full.to_string());
                 }
                 continue;
             }
@@ -38,18 +38,17 @@ impl LockfileParser for TerraformLockParser {
                 current_provider = None;
                 continue;
             }
-            if let (Some(ref prov), Some(rest)) = (&current_provider, line.strip_prefix("version"))
+            if let (Some(prov), Some(rest)) = (&current_provider, line.strip_prefix("version"))
+                && let Some((_, rhs)) = rest.split_once('=')
             {
-                if let Some((_, rhs)) = rest.split_once('=') {
-                    let ver = rhs.trim().trim_matches('"');
-                    if !ver.is_empty() {
-                        out.push(make_library_component(
-                            prov,
-                            ver,
-                            &format!("pkg:generic/terraform/{prov}@{ver}"),
-                        ));
-                        current_provider = None;
-                    }
+                let ver = rhs.trim().trim_matches('"');
+                if !ver.is_empty() {
+                    out.push(make_library_component(
+                        prov,
+                        ver,
+                        &format!("pkg:generic/terraform/{prov}@{ver}"),
+                    ));
+                    current_provider = None;
                 }
             }
         }

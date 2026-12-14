@@ -7,7 +7,7 @@ pub mod purl;
 pub mod signature;
 pub mod spdx;
 
-pub use compliance::{compliance_warnings, Check, Profile};
+pub use compliance::{Check, Profile, compliance_warnings};
 pub use cyclonedx::{
     bsi_compliance_warnings, load_cyclonedx_file, normalize_component, parse_cyclonedx,
     serialize_cyclonedx,

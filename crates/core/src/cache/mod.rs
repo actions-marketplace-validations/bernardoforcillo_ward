@@ -34,10 +34,10 @@ impl Cache {
     /// Open or create the cache at an explicit filesystem path.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref().to_path_buf();
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)?;
-            }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)?;
         }
         let conn = Connection::open(&path).map_err(|e| WardError::Cache(e.to_string()))?;
         conn.execute_batch(

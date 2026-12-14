@@ -13,10 +13,10 @@ pub const NVD_URL: &str = "https://services.nvd.nist.gov/rest/json/cves/2.0";
 pub fn enrich_cve(cve_id: &str) -> Option<Value> {
     let agent = http::build_agent(HTTP_TIMEOUT);
     let mut req = agent.get(NVD_URL).query("cveId", cve_id);
-    if let Ok(api_key) = env::var("NVD_API_KEY") {
-        if !api_key.trim().is_empty() {
-            req = req.header("apiKey", api_key.trim());
-        }
+    if let Ok(api_key) = env::var("NVD_API_KEY")
+        && !api_key.trim().is_empty()
+    {
+        req = req.header("apiKey", api_key.trim());
     }
     let mut resp = req.call().ok()?;
     resp.body_mut().read_json().ok()

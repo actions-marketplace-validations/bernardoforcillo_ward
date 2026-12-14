@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use crate::models::Component;
-use crate::sbom::native::util::{parse_author_entity, push_unique};
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::{parse_author_entity, push_unique};
 use crate::sbom::purl::normalize_purl;
 
 /// Extract lowercase distro ID (e.g. `"ubuntu"`, `"debian"`, `"alpine"`) from `/etc/os-release`.
@@ -89,10 +89,10 @@ fn resolve_os_stanzas(stanzas: Vec<RawOsStanza>) -> Vec<Component> {
             .clone()
             .or_else(|| stanza.component.purl.clone());
         for dep in stanza.depends {
-            if let Some(target_ref) = name_to_ref.get(&dep) {
-                if self_ref.as_deref() != Some(target_ref.as_str()) {
-                    push_unique(&mut stanza.component.dependencies, target_ref.clone());
-                }
+            if let Some(target_ref) = name_to_ref.get(&dep)
+                && self_ref.as_deref() != Some(target_ref.as_str())
+            {
+                push_unique(&mut stanza.component.dependencies, target_ref.clone());
             }
         }
         out.push(stanza.component);
@@ -122,38 +122,36 @@ pub fn parse_dpkg_status(content: &str, distro: &str) -> Vec<Component> {
                  depends: &mut Vec<String>,
                  provides: &mut Vec<String>,
                  installed: &mut bool| {
-        if *installed {
-            if let (Some(pkg), Some(ver)) = (package.take(), version.take()) {
-                let raw_purl = match arch.take() {
-                    Some(a) if !a.is_empty() => format!("pkg:deb/{distro}/{pkg}@{ver}?arch={a}"),
-                    _ => format!("pkg:deb/{distro}/{pkg}@{ver}"),
-                };
-                let purl = normalize_purl(Some(&raw_purl));
-                let skipped_reason = if purl.is_some() {
-                    None
-                } else {
-                    Some("invalid or missing PURL".to_string())
-                };
-                let hp = homepage.take();
-                let supplier = maintainer.take().and_then(|m| parse_author_entity(&m, hp));
-                stanzas.push(RawOsStanza {
-                    component: Component {
-                        component_type: "library".to_string(),
-                        bom_ref: purl.clone(),
-                        name: pkg,
-                        version: Some(ver),
-                        purl,
-                        supplier,
-                        licenses: Vec::new(),
-                        hashes: BTreeMap::new(),
-                        dependencies: Vec::new(),
-                        properties: BTreeMap::new(),
-                        skipped_reason,
-                    },
-                    depends: std::mem::take(depends),
-                    provides: std::mem::take(provides),
-                });
-            }
+        if *installed && let (Some(pkg), Some(ver)) = (package.take(), version.take()) {
+            let raw_purl = match arch.take() {
+                Some(a) if !a.is_empty() => format!("pkg:deb/{distro}/{pkg}@{ver}?arch={a}"),
+                _ => format!("pkg:deb/{distro}/{pkg}@{ver}"),
+            };
+            let purl = normalize_purl(Some(&raw_purl));
+            let skipped_reason = if purl.is_some() {
+                None
+            } else {
+                Some("invalid or missing PURL".to_string())
+            };
+            let hp = homepage.take();
+            let supplier = maintainer.take().and_then(|m| parse_author_entity(&m, hp));
+            stanzas.push(RawOsStanza {
+                component: Component {
+                    component_type: "library".to_string(),
+                    bom_ref: purl.clone(),
+                    name: pkg,
+                    version: Some(ver),
+                    purl,
+                    supplier,
+                    licenses: Vec::new(),
+                    hashes: BTreeMap::new(),
+                    dependencies: Vec::new(),
+                    properties: BTreeMap::new(),
+                    skipped_reason,
+                },
+                depends: std::mem::take(depends),
+                provides: std::mem::take(provides),
+            });
         }
         *package = None;
         *version = None;

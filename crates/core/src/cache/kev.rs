@@ -1,7 +1,7 @@
 //! CISA KEV catalog persistence in the local SQLite cache.
 
 use chrono::{DateTime, Utc};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 
 use crate::cache::Cache;

@@ -34,25 +34,26 @@ pub(crate) fn parse_author_entity(raw: &str, fallback_url: Option<String>) -> Op
     }
 
     let mut extracted_url: Option<String> = None;
-    if let (Some(lp), Some(rp)) = (rest.rfind('('), rest.rfind(')')) {
-        if rp > lp && rp == rest.len() - 1 {
-            let candidate = rest[lp + 1..rp].trim();
-            if candidate.starts_with("http://") || candidate.starts_with("https://") {
-                extracted_url = Some(candidate.to_string());
-                rest = rest[..lp].trim();
-            }
+    if let (Some(lp), Some(rp)) = (rest.rfind('('), rest.rfind(')'))
+        && rp > lp
+        && rp == rest.len() - 1
+    {
+        let candidate = rest[lp + 1..rp].trim();
+        if candidate.starts_with("http://") || candidate.starts_with("https://") {
+            extracted_url = Some(candidate.to_string());
+            rest = rest[..lp].trim();
         }
     }
 
     let mut email: Option<String> = None;
-    if let (Some(lt), Some(gt)) = (rest.find('<'), rest.rfind('>')) {
-        if gt > lt {
-            let e = rest[lt + 1..gt].trim();
-            if !e.is_empty() {
-                email = Some(e.to_string());
-            }
-            rest = rest[..lt].trim();
+    if let (Some(lt), Some(gt)) = (rest.find('<'), rest.rfind('>'))
+        && gt > lt
+    {
+        let e = rest[lt + 1..gt].trim();
+        if !e.is_empty() {
+            email = Some(e.to_string());
         }
+        rest = rest[..lt].trim();
     }
 
     let name = if rest.is_empty() {
@@ -175,15 +176,15 @@ pub(crate) fn resolve_and_deduplicate_components(raw_components: Vec<Component>)
             .entry(norm_short.clone())
             .or_insert_with(|| ref_id.clone());
 
-        if let Some(purl) = &comp.purl {
-            if let Some(eco) = infer_placeholder_ecosystem(purl) {
-                by_eco_name
-                    .entry((eco.clone(), norm_full))
-                    .or_insert_with(|| ref_id.clone());
-                by_eco_name
-                    .entry((eco, norm_short))
-                    .or_insert_with(|| ref_id.clone());
-            }
+        if let Some(purl) = &comp.purl
+            && let Some(eco) = infer_placeholder_ecosystem(purl)
+        {
+            by_eco_name
+                .entry((eco.clone(), norm_full))
+                .or_insert_with(|| ref_id.clone());
+            by_eco_name
+                .entry((eco, norm_short))
+                .or_insert_with(|| ref_id.clone());
         }
     }
 
@@ -196,10 +197,10 @@ pub(crate) fn resolve_and_deduplicate_components(raw_components: Vec<Component>)
                     let target = by_eco_name
                         .get(&(eco.to_string(), name.to_string()))
                         .or_else(|| by_name.get(name));
-                    if let Some(target_ref) = target {
-                        if self_ref.as_deref() != Some(target_ref.as_str()) {
-                            push_unique(&mut resolved, target_ref.clone());
-                        }
+                    if let Some(target_ref) = target
+                        && self_ref.as_deref() != Some(target_ref.as_str())
+                    {
+                        push_unique(&mut resolved, target_ref.clone());
                     }
                 }
             } else if self_ref.as_deref() != Some(dep.as_str()) {
@@ -215,10 +216,10 @@ pub(crate) fn resolve_and_deduplicate_components(raw_components: Vec<Component>)
 fn infer_placeholder_ecosystem(purl: &str) -> Option<String> {
     let rest = purl.strip_prefix("pkg:")?;
     let (ptype, after_type) = rest.split_once('/')?;
-    if ptype == "generic" {
-        if let Some((ns, _)) = after_type.split_once('/') {
-            return Some(ns.to_ascii_lowercase());
-        }
+    if ptype == "generic"
+        && let Some((ns, _)) = after_type.split_once('/')
+    {
+        return Some(ns.to_ascii_lowercase());
     }
     if ptype == "github" {
         return Some("platformio".to_string());

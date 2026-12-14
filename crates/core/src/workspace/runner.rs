@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use chrono::Utc;
 
+use crate::ScanOptions;
 use crate::cache::Cache;
 use crate::error::Result;
 use crate::models::{EnrichMode, SbomDocument};
@@ -16,7 +17,6 @@ use crate::providers::{
 use crate::sbom::NativeSbomScanner;
 use crate::workspace::discover::discover_workspace;
 use crate::workspace::{ProjectScanResult, WorkspaceScanResult, WorkspaceSummary};
-use crate::ScanOptions;
 
 struct ScopedNativeSbomProvider {
     scanner: NativeSbomScanner,

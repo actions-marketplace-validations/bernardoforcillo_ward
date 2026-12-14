@@ -6,8 +6,8 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::models::Component;
-use crate::sbom::native::util::push_unique;
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::push_unique;
 use crate::sbom::purl::normalize_purl;
 
 /// Parses .NET `packages.lock.json` into normalized NuGet components with dependency edges.
@@ -47,15 +47,14 @@ impl LockfileParser for NugetLockParser {
                 }
                 let purl = normalize_purl(Some(&format!("pkg:nuget/{name}@{version}")));
                 let mut hashes = BTreeMap::new();
-                if let Some(hash) = meta.get("contentHash").and_then(Value::as_str) {
-                    if let Some(bytes) = crate::sbom::native::util::decode_base64(hash) {
-                        if !bytes.is_empty() {
-                            hashes.insert(
-                                "SHA-512".to_string(),
-                                crate::sbom::native::util::encode_hex(&bytes),
-                            );
-                        }
-                    }
+                if let Some(hash) = meta.get("contentHash").and_then(Value::as_str)
+                    && let Some(bytes) = crate::sbom::native::util::decode_base64(hash)
+                    && !bytes.is_empty()
+                {
+                    hashes.insert(
+                        "SHA-512".to_string(),
+                        crate::sbom::native::util::encode_hex(&bytes),
+                    );
                 }
                 let dep_names: Vec<String> = meta
                     .get("dependencies")
@@ -93,10 +92,10 @@ impl LockfileParser for NugetLockParser {
         for (mut comp, dep_names) in parsed {
             let self_ref = comp.bom_ref.clone().or_else(|| comp.purl.clone());
             for dep in dep_names {
-                if let Some(target_ref) = name_to_ref.get(&dep) {
-                    if self_ref.as_deref() != Some(target_ref.as_str()) {
-                        push_unique(&mut comp.dependencies, target_ref.clone());
-                    }
+                if let Some(target_ref) = name_to_ref.get(&dep)
+                    && self_ref.as_deref() != Some(target_ref.as_str())
+                {
+                    push_unique(&mut comp.dependencies, target_ref.clone());
                 }
             }
             out.push(comp);

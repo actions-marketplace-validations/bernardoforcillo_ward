@@ -21,9 +21,9 @@ use serde_json::Value;
 use crate::error::{Result, WardError};
 use crate::http::{self, HTTP_TIMEOUT};
 use crate::models::{Component, SbomDocument, SbomMetadata, SbomTool};
+use crate::sbom::native::LockfileParser;
 use crate::sbom::native::binaries::{inspect_binary_bytes, is_executable_magic};
 use crate::sbom::native::os_packages::{detect_os_distro, parse_apk_installed, parse_dpkg_status};
-use crate::sbom::native::LockfileParser;
 
 const LAYER_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_TEXT_FILE_BYTES: u64 = 16 * 1024 * 1024;
@@ -169,10 +169,11 @@ pub fn split_image_name_version(raw: &str) -> (String, Option<String>) {
         let ver = digest.trim();
         return (name.to_string(), (!ver.is_empty()).then(|| ver.to_string()));
     }
-    if let Some((name, tag)) = trimmed.rsplit_once(':') {
-        if !tag.contains('/') && !tag.is_empty() {
-            return (name.to_string(), Some(tag.to_string()));
-        }
+    if let Some((name, tag)) = trimmed.rsplit_once(':')
+        && !tag.contains('/')
+        && !tag.is_empty()
+    {
+        return (name.to_string(), Some(tag.to_string()));
     }
     (trimmed.to_string(), None)
 }
@@ -319,23 +320,22 @@ pub fn scan_docker_tar(path: &Path, parsers: &[Box<dyn LockfileParser>]) -> Resu
             }
             image_version = parsed_ver;
         }
-        if image_version.is_none() {
-            if let Some(cfg) = first
+        if image_version.is_none()
+            && let Some(cfg) = first
                 .and_then(|item| item.get("Config"))
                 .and_then(Value::as_str)
-            {
-                let stem = cfg
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or(cfg)
-                    .trim_end_matches(".json");
-                if !stem.is_empty() {
-                    image_version = Some(if stem.starts_with("sha256:") {
-                        stem.to_string()
-                    } else {
-                        format!("sha256:{stem}")
-                    });
-                }
+        {
+            let stem = cfg
+                .rsplit('/')
+                .next()
+                .unwrap_or(cfg)
+                .trim_end_matches(".json");
+            if !stem.is_empty() {
+                image_version = Some(if stem.starts_with("sha256:") {
+                    stem.to_string()
+                } else {
+                    format!("sha256:{stem}")
+                });
             }
         }
         let layers = first
@@ -454,11 +454,11 @@ pub fn scan_oci_layout(
     let mut manifest: Value =
         serde_json::from_slice(&read_oci_blob(layout_dir, &manifest_digest)?)?;
     // Follow nested image index if present.
-    if manifest.get("layers").is_none() {
-        if let Some(nested) = select_manifest_digest(&manifest) {
-            manifest_digest = nested;
-            manifest = serde_json::from_slice(&read_oci_blob(layout_dir, &manifest_digest)?)?;
-        }
+    if manifest.get("layers").is_none()
+        && let Some(nested) = select_manifest_digest(&manifest)
+    {
+        manifest_digest = nested;
+        manifest = serde_json::from_slice(&read_oci_blob(layout_dir, &manifest_digest)?)?;
     }
 
     if image_version.is_none() {

@@ -8,10 +8,10 @@ use std::path::Path;
 use serde_json::{Map, Value};
 
 use crate::models::{Component, SbomEntity};
-use crate::sbom::native::util::{
-    decode_sri_to_hex, make_library_component, normalize_vcs_url, parse_author_entity, VCS_URL_PROP,
-};
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::{
+    VCS_URL_PROP, decode_sri_to_hex, make_library_component, normalize_vcs_url, parse_author_entity,
+};
 use crate::sbom::purl::normalize_purl;
 
 fn extract_name_from_package_key(key: &str) -> Option<&str> {
@@ -20,20 +20,16 @@ fn extract_name_from_package_key(key: &str) -> Option<&str> {
     }
     let idx = key.rfind("node_modules/")?;
     let rest = &key[idx + "node_modules/".len()..];
-    if rest.is_empty() {
-        None
-    } else {
-        Some(rest)
-    }
+    if rest.is_empty() { None } else { Some(rest) }
 }
 
 fn build_npm_component_with_hash(name: &str, version: &str, integrity: Option<&str>) -> Component {
     let purl = normalize_purl(Some(&format!("pkg:npm/{name}@{version}")));
     let mut hashes = BTreeMap::new();
-    if let Some(int) = integrity {
-        if let Some((alg, hex_val)) = decode_sri_to_hex(int) {
-            hashes.insert(alg, hex_val);
-        }
+    if let Some(int) = integrity
+        && let Some((alg, hex_val)) = decode_sri_to_hex(int)
+    {
+        hashes.insert(alg, hex_val);
     }
     let skipped_reason = if purl.is_some() {
         None
@@ -113,10 +109,10 @@ impl LockfileParser for NpmLockParser {
                 };
                 let integrity = obj.get("integrity").and_then(Value::as_str);
                 let mut comp = build_npm_component_with_hash(name, version, integrity);
-                if let Some(lic) = obj.get("license").and_then(Value::as_str) {
-                    if !lic.is_empty() {
-                        comp.licenses.push(lic.to_string());
-                    }
+                if let Some(lic) = obj.get("license").and_then(Value::as_str)
+                    && !lic.is_empty()
+                {
+                    comp.licenses.push(lic.to_string());
                 }
                 if let Some(ref p) = comp.purl {
                     name_to_purl
@@ -137,10 +133,10 @@ impl LockfileParser for NpmLockParser {
 
             for (mut comp, dep_names) in raw_entries {
                 for dep_name in dep_names {
-                    if let Some(dep_purl) = name_to_purl.get(&dep_name) {
-                        if !comp.dependencies.contains(dep_purl) {
-                            comp.dependencies.push(dep_purl.clone());
-                        }
+                    if let Some(dep_purl) = name_to_purl.get(&dep_name)
+                        && !comp.dependencies.contains(dep_purl)
+                    {
+                        comp.dependencies.push(dep_purl.clone());
                     }
                 }
                 out.push(comp);
@@ -315,14 +311,16 @@ impl LockfileParser for PnpmLockParser {
                 in_packages = trimmed == "packages:" || trimmed == "snapshots:";
                 continue;
             }
-            if in_packages && indent == 2 && trimmed.ends_with(':') {
-                if let Some((name, version)) = parse_pnpm_pkg_key(trimmed) {
-                    out.push(make_library_component(
-                        &name,
-                        &version,
-                        &format!("pkg:npm/{name}@{version}"),
-                    ));
-                }
+            if in_packages
+                && indent == 2
+                && trimmed.ends_with(':')
+                && let Some((name, version)) = parse_pnpm_pkg_key(trimmed)
+            {
+                out.push(make_library_component(
+                    &name,
+                    &version,
+                    &format!("pkg:npm/{name}@{version}"),
+                ));
             }
         }
         out

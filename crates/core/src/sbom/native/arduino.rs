@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use crate::models::{Component, SbomEntity};
-use crate::sbom::native::util::{dep_placeholder, make_library_component, push_unique};
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::{dep_placeholder, make_library_component, push_unique};
 
 fn parse_arduino_name_ver(raw: &str) -> Option<(String, String)> {
     let cleaned = raw
@@ -162,22 +162,23 @@ impl LockfileParser for ArduinoLibraryParser {
                 }
             }
         }
-        if let (Some(n), Some(v)) = (name, version) {
-            if !n.is_empty() && !v.is_empty() {
-                let mut comp = make_arduino_component(&n, &v);
-                comp.dependencies = depends;
-                if let Some(a) = author {
-                    comp.supplier = Some(SbomEntity {
-                        name: a,
-                        email: None,
-                        url,
-                    });
-                }
-                if let Some(lic) = license {
-                    comp.licenses.push(lic);
-                }
-                return vec![comp];
+        if let (Some(n), Some(v)) = (name, version)
+            && !n.is_empty()
+            && !v.is_empty()
+        {
+            let mut comp = make_arduino_component(&n, &v);
+            comp.dependencies = depends;
+            if let Some(a) = author {
+                comp.supplier = Some(SbomEntity {
+                    name: a,
+                    email: None,
+                    url,
+                });
             }
+            if let Some(lic) = license {
+                comp.licenses.push(lic);
+            }
+            return vec![comp];
         }
         Vec::new()
     }

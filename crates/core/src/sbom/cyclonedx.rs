@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::models::{Component, SbomDocument, SbomEntity, SbomMetadata, SbomTool};
@@ -37,15 +37,14 @@ fn licenses_from_cdx(raw: Option<&Value>) -> Vec<String> {
             .get("id")
             .or_else(|| license_obj.get("name"))
             .and_then(Value::as_str)
+            && !is_unknown_license(ident)
         {
-            if !is_unknown_license(ident) {
-                out.push(ident.to_string());
-            }
+            out.push(ident.to_string());
         }
-        if let Some(expr) = obj.get("expression").and_then(Value::as_str) {
-            if !is_unknown_license(expr) {
-                out.push(expr.to_string());
-            }
+        if let Some(expr) = obj.get("expression").and_then(Value::as_str)
+            && !is_unknown_license(expr)
+        {
+            out.push(expr.to_string());
         }
     }
     out
@@ -57,15 +56,15 @@ fn hashes_from_cdx(raw: Option<&Value>) -> BTreeMap<String, String> {
         return hashes;
     };
     for item in items {
-        if let Some(obj) = item.as_object() {
-            if let (Some(alg), Some(content)) = (
+        if let Some(obj) = item.as_object()
+            && let (Some(alg), Some(content)) = (
                 obj.get("alg").and_then(Value::as_str),
                 obj.get("content").and_then(Value::as_str),
-            ) {
-                if !alg.is_empty() && !content.is_empty() {
-                    hashes.insert(alg.to_string(), content.to_string());
-                }
-            }
+            )
+            && !alg.is_empty()
+            && !content.is_empty()
+        {
+            hashes.insert(alg.to_string(), content.to_string());
         }
     }
     hashes
@@ -77,15 +76,14 @@ fn properties_from_cdx(raw: Option<&Value>) -> BTreeMap<String, String> {
         return props;
     };
     for item in items {
-        if let Some(obj) = item.as_object() {
-            if let (Some(name), Some(val)) = (
+        if let Some(obj) = item.as_object()
+            && let (Some(name), Some(val)) = (
                 obj.get("name").and_then(Value::as_str),
                 obj.get("value").and_then(Value::as_str),
-            ) {
-                if !name.is_empty() {
-                    props.insert(name.to_string(), val.to_string());
-                }
-            }
+            )
+            && !name.is_empty()
+        {
+            props.insert(name.to_string(), val.to_string());
         }
     }
     props
@@ -437,7 +435,7 @@ fn effective_bsi_properties(component: &Component) -> BTreeMap<String, String> {
 /// rather than written as `NOASSERTION`) and components whose `supplier` fell back to the
 /// package registry instead of an explicit component creator/author.
 pub fn bsi_compliance_warnings(document: &SbomDocument) -> Vec<String> {
-    use crate::sbom::compliance::{run_check, Check, Profile};
+    use crate::sbom::compliance::{Check, Profile, run_check};
     [Check::ComponentLicense, Check::ComponentSupplier]
         .into_iter()
         .filter_map(|check| run_check(check, document))
@@ -459,11 +457,7 @@ pub fn load_cyclonedx_file(path: &Path) -> Option<Map<String, Value>> {
         .and_then(Value::as_str)
         .map(|s| s.eq_ignore_ascii_case("cyclonedx"))
         .unwrap_or(false);
-    if is_cdx {
-        Some(map)
-    } else {
-        None
-    }
+    if is_cdx { Some(map) } else { None }
 }
 
 /// Normalize a single raw CycloneDX component object.
@@ -527,18 +521,17 @@ pub fn parse_cyclonedx(payload: &Map<String, Value>) -> SbomDocument {
         };
         if let Some(list) = items {
             for item in list {
-                if let Some(obj) = item.as_object() {
-                    if let Some(name) = obj.get("name").and_then(Value::as_str) {
-                        if !name.is_empty() {
-                            tools.push(SbomTool {
-                                name: name.to_string(),
-                                version: obj
-                                    .get("version")
-                                    .and_then(Value::as_str)
-                                    .map(ToString::to_string),
-                            });
-                        }
-                    }
+                if let Some(obj) = item.as_object()
+                    && let Some(name) = obj.get("name").and_then(Value::as_str)
+                    && !name.is_empty()
+                {
+                    tools.push(SbomTool {
+                        name: name.to_string(),
+                        version: obj
+                            .get("version")
+                            .and_then(Value::as_str)
+                            .map(ToString::to_string),
+                    });
                 }
             }
         }
@@ -553,10 +546,10 @@ pub fn parse_cyclonedx(payload: &Map<String, Value>) -> SbomDocument {
     let mut components = Vec::new();
     if let Some(list) = payload.get("components").and_then(Value::as_array) {
         for raw in list {
-            if let Some(obj) = raw.as_object() {
-                if let Some(component) = normalize_component(obj) {
-                    components.push(component);
-                }
+            if let Some(obj) = raw.as_object()
+                && let Some(component) = normalize_component(obj)
+            {
+                components.push(component);
             }
         }
     }

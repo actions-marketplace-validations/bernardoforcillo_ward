@@ -1,7 +1,7 @@
 //! ENISA EUVD lookup persistence with TTL and stale-offline support.
 
 use chrono::{DateTime, Duration, Utc};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{OptionalExtension, params};
 
 use crate::cache::osv::CachedEntry;
 use crate::cache::{Cache, EUVD_TTL_HOURS};

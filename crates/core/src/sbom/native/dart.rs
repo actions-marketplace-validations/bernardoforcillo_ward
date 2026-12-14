@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use crate::models::Component;
-use crate::sbom::native::util::make_library_component;
 use crate::sbom::native::LockfileParser;
+use crate::sbom::native::util::make_library_component;
 
 /// Parses Dart/Flutter `pubspec.lock` files.
 #[derive(Debug, Default, Clone, Copy)]
@@ -42,19 +42,17 @@ impl LockfileParser for PubspecLockParser {
                 current_name = Some(trimmed.trim_end_matches(':').trim().to_string());
                 continue;
             }
-            if indent == 4 {
-                if let (Some(ref name), Some(ver)) =
-                    (&current_name, trimmed.strip_prefix("version:"))
-                {
-                    let version = ver.trim().trim_matches(['"', '\'']);
-                    if !version.is_empty() {
-                        out.push(make_library_component(
-                            name,
-                            version,
-                            &format!("pkg:pub/{name}@{version}"),
-                        ));
-                        current_name = None;
-                    }
+            if indent == 4
+                && let (Some(name), Some(ver)) = (&current_name, trimmed.strip_prefix("version:"))
+            {
+                let version = ver.trim().trim_matches(['"', '\'']);
+                if !version.is_empty() {
+                    out.push(make_library_component(
+                        name,
+                        version,
+                        &format!("pkg:pub/{name}@{version}"),
+                    ));
+                    current_name = None;
                 }
             }
         }
