@@ -150,11 +150,11 @@ pub fn run_check(check: Check, document: &SbomDocument) -> Option<String> {
             "have no cryptographic hash.",
         ),
         Check::ComponentVersion => component_gap(
-            count_failing(&|c| c.version.as_deref().map_or(true, |v| v.trim().is_empty())),
+            count_failing(&|c| c.version.as_deref().is_none_or(|v| v.trim().is_empty())),
             "have no version.",
         ),
         Check::ComponentSupplierUrl => component_gap(
-            count_failing(&|c| c.supplier.as_ref().map_or(true, |s| s.url.is_none())),
+            count_failing(&|c| c.supplier.as_ref().is_none_or(|s| s.url.is_none())),
             "have no supplier/manufacturer URL.",
         ),
         Check::DocumentTool => document

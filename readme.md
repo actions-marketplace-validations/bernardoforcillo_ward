@@ -61,7 +61,7 @@ Source repository: [github.com/bernardoforcillo/ward](https://github.com/bernard
 ## Quick start
 
 ```sh
-# Install from source (requires Rust 1.75+)
+# Install from source (requires Rust 1.89+)
 cargo install --path crates/cli
 
 # Scan the current repository
@@ -254,7 +254,7 @@ extract it, and put the `ward` executable on your `PATH`.
 
 ## Development
 
-Requires Rust 1.75 or newer (`rust-toolchain.toml` selects stable). Run the CI
+Requires Rust 1.89 or newer (`rust-toolchain.toml` selects stable). Run the CI
 checks before opening a pull request:
 
 ```sh
