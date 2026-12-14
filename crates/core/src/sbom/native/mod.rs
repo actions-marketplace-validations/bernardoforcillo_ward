@@ -16,6 +16,7 @@ pub mod erlang;
 pub mod espidf;
 pub mod go_mod;
 pub mod haskell;
+pub mod installed;
 pub mod java;
 pub mod javascript;
 pub mod julia;
@@ -43,7 +44,7 @@ use chrono::Utc;
 use crate::error::{Result, WardError};
 use crate::models::{Component, SbomDocument, SbomMetadata, SbomTool};
 use crate::sbom::native::arduino::{ArduinoLibraryParser, ArduinoSketchParser};
-use crate::sbom::native::binaries::{inspect_binary_bytes, is_executable_magic};
+use crate::sbom::native::binaries::{inspect_binary_file, is_executable_magic};
 use crate::sbom::native::cargo_lock::CargoLockParser;
 use crate::sbom::native::cocoapods::CocoaPodsLockParser;
 use crate::sbom::native::composer::ComposerLockParser;
@@ -89,6 +90,8 @@ const IGNORED_DIRS: [&str; 10] = [
 ];
 
 const MAX_BINARY_INSPECT_BYTES: u64 = 32 * 1024 * 1024;
+/// Upper bound for streaming Go `BuildInfo` extraction from large binaries.
+const MAX_BINARY_STREAM_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Summary list of ecosystems and artifacts supported natively without external binaries.
 pub const SUPPORTED_LOCKFILES: &str = "\
@@ -601,7 +604,7 @@ impl NativeSbomScanner {
         let Ok(meta) = fs::metadata(path) else {
             return;
         };
-        if meta.len() < 64 || meta.len() > MAX_BINARY_INSPECT_BYTES {
+        if meta.len() < 64 || meta.len() > MAX_BINARY_STREAM_BYTES {
             return;
         }
         let Ok(mut file) = fs::File::open(path) else {
@@ -611,8 +614,10 @@ impl NativeSbomScanner {
         if file.read_exact(&mut head).is_err() || !is_executable_magic(&head) {
             return;
         }
-        if let Ok(bytes) = fs::read(path) {
-            out.extend(inspect_binary_bytes(&bytes));
-        }
+        out.extend(inspect_binary_file(
+            path,
+            meta.len(),
+            MAX_BINARY_INSPECT_BYTES,
+        ));
     }
 }

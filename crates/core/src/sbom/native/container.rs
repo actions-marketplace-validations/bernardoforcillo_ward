@@ -22,12 +22,19 @@ use crate::error::{Result, WardError};
 use crate::http::{self, HTTP_TIMEOUT};
 use crate::models::{Component, SbomDocument, SbomMetadata, SbomTool};
 use crate::sbom::native::LockfileParser;
-use crate::sbom::native::binaries::{inspect_binary_bytes, is_executable_magic};
+use crate::sbom::native::binaries::{
+    go_buildinfo_blob_from_reader, inspect_binary_bytes, is_executable_magic,
+};
+use crate::sbom::native::installed::{installed_kind, parse_installed};
 use crate::sbom::native::os_packages::{detect_os_distro, parse_apk_installed, parse_dpkg_status};
 
 const LAYER_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_TEXT_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_BINARY_FILE_BYTES: u64 = 32 * 1024 * 1024;
+/// Cap on installed-package metadata files kept per layer, bounding memory on huge `node_modules`.
+const MAX_INSTALLED_PACKAGES: usize = 50_000;
+/// Upper bound for streaming Go `BuildInfo` extraction from large binaries in image layers.
+const MAX_BINARY_STREAM_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 fn is_gzip(bytes: &[u8]) -> bool {
     bytes.len() >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B
@@ -97,6 +104,7 @@ fn apply_layer_tar(
         Box::new(Cursor::new(layer_bytes))
     };
 
+    let mut installed_seen = 0usize;
     let mut archive = tar::Archive::new(reader);
     let entries = archive
         .entries()
@@ -123,17 +131,33 @@ fn apply_layer_tar(
         let path_ref = Path::new(&norm);
         let is_lockfile = parsers.iter().any(|p| p.matches(path_ref));
         let is_os = is_interesting_os_file(&norm);
+        let is_installed =
+            installed_seen < MAX_INSTALLED_PACKAGES && installed_kind(&norm).is_some();
         let is_bin = is_candidate_binary_path(&norm);
 
-        if (is_lockfile || is_os) && size <= MAX_TEXT_FILE_BYTES {
+        if (is_lockfile || is_os || is_installed) && size <= MAX_TEXT_FILE_BYTES {
             let mut buf = Vec::new();
             if entry.read_to_end(&mut buf).is_ok() {
+                if is_installed {
+                    installed_seen += 1;
+                }
                 files.insert(norm, buf);
             }
         } else if is_bin && size <= MAX_BINARY_FILE_BYTES {
             let mut buf = Vec::new();
             if entry.read_to_end(&mut buf).is_ok() && is_executable_magic(&buf) {
                 files.insert(norm, buf);
+            }
+        } else if is_bin && size > MAX_BINARY_FILE_BYTES && size <= MAX_BINARY_STREAM_BYTES {
+            // Large (typically Go) binaries: keep only a compact BuildInfo summary, and never
+            // stream through large files that do not start with executable magic.
+            let mut head = [0u8; 4];
+            if entry.read_exact(&mut head).is_ok()
+                && is_executable_magic(&head)
+                && let Ok(Some(blob)) =
+                    go_buildinfo_blob_from_reader(head.as_slice().chain(&mut entry))
+            {
+                files.insert(norm, blob);
             }
         }
     }
@@ -213,6 +237,15 @@ fn analyze_layer_files(
                     text,
                     distro.as_deref().unwrap_or("alpine"),
                 ));
+            }
+            continue;
+        }
+
+        if let Some(kind) = installed_kind(path) {
+            if let Ok(text) = std::str::from_utf8(bytes)
+                && let Some(comp) = parse_installed(kind, text)
+            {
+                raw_components.push(comp);
             }
             continue;
         }

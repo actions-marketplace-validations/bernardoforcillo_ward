@@ -2010,3 +2010,87 @@ fn multi_ecosystem_local_enrichment_npm_python_os_php_and_root_versions() {
     assert_eq!(java_doc.metadata.name.as_deref(), Some("billing-api"));
     assert_eq!(java_doc.metadata.version.as_deref(), Some("5.1.0"));
 }
+
+#[test]
+fn container_scan_reports_installed_python_and_npm_packages_and_large_go_binaries() {
+    use ward_core::sbom::NativeSbomScanner;
+
+    fn build_tar_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut builder = tar::Builder::new(Vec::new());
+        for (path, data) in entries {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o755);
+            header.set_cksum();
+            builder
+                .append_data(&mut header, *path, *data)
+                .expect("append tar entry");
+        }
+        builder.into_inner().expect("finish tar")
+    }
+
+    // A Go binary larger than the 32 MiB in-memory cap, with an inline BuildInfo block.
+    let modinfo = "path\tx\nmod\tx\t(devel)\t\ndep\texample.com/dep\tv1.4.0\th1:abc=\n";
+    let mut info = vec![
+        0x30, 0x77, 0xaf, 0x0c, 0x92, 0x74, 0x08, 0x02, 0x41, 0xe1, 0xc1, 0x07, 0xe6, 0xd6, 0x18,
+        0xe6,
+    ];
+    info.extend(modinfo.as_bytes());
+    info.extend([
+        0xf9, 0x32, 0x43, 0x31, 0x86, 0x18, 0x20, 0x72, 0x00, 0x82, 0x42, 0x10, 0x41, 0x16, 0xd8,
+        0xf2,
+    ]);
+    let mut go_bin = b"\x7fELF".to_vec();
+    go_bin.resize(40 * 1024 * 1024, 0x90);
+    go_bin.extend(b"\xff Go buildinf:");
+    go_bin.extend([8u8, 2]);
+    go_bin.resize(go_bin.len() + 16, 0);
+    go_bin.push(8);
+    go_bin.extend(b"go1.22.3");
+    go_bin.push(info.len() as u8);
+    go_bin.extend(&info);
+
+    let layer = build_tar_bytes(&[
+        ("etc/os-release", b"ID=debian\nVERSION_ID=12\n"),
+        (
+            "usr/local/lib/python3.12/site-packages/requests-2.31.0.dist-info/METADATA",
+            b"Metadata-Version: 2.1\nName: requests\nVersion: 2.31.0\nLicense: Apache-2.0\n\nbody",
+        ),
+        (
+            "app/node_modules/@scope/pkg/package.json",
+            br#"{"name":"@scope/pkg","version":"1.2.3","license":"MIT"}"#,
+        ),
+        (
+            "app/package.json",
+            br#"{"name":"my-app","version":"9.9.9"}"#,
+        ),
+        ("usr/local/bin/server", &go_bin),
+    ]);
+    let manifest = json!([{ "RepoTags": ["demo/app:1.0"], "Layers": ["layer.tar"] }]).to_string();
+    let docker_tar = build_tar_bytes(&[
+        ("manifest.json", manifest.as_bytes()),
+        ("layer.tar", &layer),
+    ]);
+
+    let dir = tempdir().expect("tempdir");
+    let tar_path = dir.path().join("image.tar");
+    fs::write(&tar_path, &docker_tar).expect("write image.tar");
+    let doc = NativeSbomScanner::with_default_parsers()
+        .scan_path(&tar_path)
+        .expect("scan docker tar");
+
+    let purls: Vec<&str> = doc
+        .components
+        .iter()
+        .filter_map(|c| c.purl.as_deref())
+        .collect();
+    assert!(purls.contains(&"pkg:pypi/requests@2.31.0"), "{purls:?}");
+    assert!(purls.contains(&"pkg:npm/@scope/pkg@1.2.3"), "{purls:?}");
+    assert!(
+        purls.contains(&"pkg:golang/example.com/dep@v1.4.0"),
+        "{purls:?}"
+    );
+    assert!(purls.contains(&"pkg:golang/stdlib@1.22.3"), "{purls:?}");
+    // The application's own package.json is not an installed dependency.
+    assert!(!purls.iter().any(|p| p.contains("my-app")), "{purls:?}");
+}

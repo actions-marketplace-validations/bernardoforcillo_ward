@@ -359,3 +359,198 @@ fn maven_properties_resolve_and_unresolvable_versions_stay_visible() {
             .contains("nope")
     );
 }
+
+mod binaries {
+    use ward_core::models::Component;
+    use ward_core::sbom::native::binaries::{go_buildinfo_blob_from_reader, inspect_binary_bytes};
+
+    const MAGIC: &[u8] = b"\xff Go buildinf:";
+    const START: [u8; 16] = [
+        0x30, 0x77, 0xaf, 0x0c, 0x92, 0x74, 0x08, 0x02, 0x41, 0xe1, 0xc1, 0x07, 0xe6, 0xd6, 0x18,
+        0xe6,
+    ];
+    const END: [u8; 16] = [
+        0xf9, 0x32, 0x43, 0x31, 0x86, 0x18, 0x20, 0x72, 0x00, 0x82, 0x42, 0x10, 0x41, 0x16, 0xd8,
+        0xf2,
+    ];
+
+    fn varint(out: &mut Vec<u8>, mut n: usize) {
+        loop {
+            let b = (n & 0x7f) as u8;
+            n >>= 7;
+            if n == 0 {
+                out.push(b);
+                return;
+            }
+            out.push(b | 0x80);
+        }
+    }
+
+    /// A Go 1.18+ style inline `BuildInfo` block, as written by the linker.
+    fn go_buildinfo(version: &str, modinfo: &str) -> Vec<u8> {
+        let mut out = MAGIC.to_vec();
+        out.extend([8, 2]);
+        out.resize(32, 0);
+        varint(&mut out, version.len());
+        out.extend(version.as_bytes());
+        let mut info = START.to_vec();
+        info.extend(modinfo.as_bytes());
+        info.extend(END);
+        varint(&mut out, info.len());
+        out.extend(info);
+        out
+    }
+
+    fn binary_with(padding_before: usize, buildinfo: &[u8]) -> Vec<u8> {
+        let mut bin = b"\x7fELF".to_vec();
+        bin.resize(padding_before, 0xAB);
+        bin.extend(buildinfo);
+        bin
+    }
+
+    fn find<'a>(comps: &'a [Component], name: &str) -> &'a Component {
+        comps
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap_or_else(|| panic!("missing {name}"))
+    }
+
+    const MODINFO: &str = "path\texample.com/app\nmod\texample.com/app\t(devel)\t\n\
+dep\texample.com/plain\tv1.2.3\th1:aaa=\n\
+dep\texample.com/forked\tv1.0.0\th1:bbb=\n=>\texample.com/fork\tv1.0.1\th1:ccc=\n\
+dep\texample.com/local\tv0.1.0\th1:ddd=\n=>\t../local\n\
+dep\texample.com/staging\t(devel)\t\nbuild\t-compiler=gc\n";
+
+    #[test]
+    fn go_buildinfo_yields_modules_replacements_and_stdlib() {
+        let bin = binary_with(1024, &go_buildinfo("go1.22.3", MODINFO));
+        let comps = inspect_binary_bytes(&bin);
+
+        let plain = find(&comps, "example.com/plain");
+        assert_eq!(
+            plain.purl.as_deref(),
+            Some("pkg:golang/example.com/plain@v1.2.3")
+        );
+
+        // The replacement is what was compiled in; the original is kept as provenance.
+        let forked = find(&comps, "example.com/fork");
+        assert_eq!(forked.version.as_deref(), Some("v1.0.1"));
+        assert_eq!(
+            forked
+                .properties
+                .get("go:replaced-from")
+                .map(String::as_str),
+            Some("example.com/forked@v1.0.0")
+        );
+        assert!(comps.iter().all(|c| c.name != "example.com/forked"));
+
+        let local = find(&comps, "example.com/local");
+        assert!(local.purl.is_none());
+        assert!(
+            local
+                .skipped_reason
+                .as_deref()
+                .unwrap()
+                .contains("local path")
+        );
+
+        let staging = find(&comps, "example.com/staging");
+        assert!(staging.purl.is_none() && staging.version.is_none());
+        assert!(
+            staging
+                .skipped_reason
+                .as_deref()
+                .unwrap()
+                .contains("(devel)")
+        );
+
+        // The main module is the product itself, not a dependency.
+        assert!(comps.iter().all(|c| c.name != "example.com/app"));
+
+        // OSV tracks the standard library as `pkg:golang/stdlib@<semver>` (no `go` prefix).
+        let std = find(&comps, "stdlib");
+        assert_eq!(std.purl.as_deref(), Some("pkg:golang/stdlib@1.22.3"));
+    }
+
+    #[test]
+    fn stdlib_versions_are_normalized_or_skipped() {
+        for (go, expected) in [
+            ("go1.22", Some("1.22.0")),
+            ("go1.21rc2", None),
+            ("devel +abc", None),
+        ] {
+            let comps = inspect_binary_bytes(&binary_with(64, &go_buildinfo(go, MODINFO)));
+            let got = comps
+                .iter()
+                .find(|c| c.name == "stdlib")
+                .and_then(|c| c.version.as_deref());
+            assert_eq!(got, expected, "{go}");
+        }
+    }
+
+    #[test]
+    fn streaming_matches_full_scan_even_across_chunk_boundaries() {
+        let info = go_buildinfo("go1.23.1", MODINFO);
+        // Place the magic so it straddles the 4 MiB read boundary of the streaming reader.
+        for padding in [4 * 1024 * 1024 - 7, 4 * 1024 * 1024 + 3, 9 * 1024 * 1024] {
+            let bin = binary_with(padding, &info);
+            let full = inspect_binary_bytes(&bin);
+            let blob = go_buildinfo_blob_from_reader(bin.as_slice())
+                .expect("io")
+                .expect("buildinfo found");
+            let streamed = inspect_binary_bytes(&blob);
+            let key = |c: &Component| (c.name.clone(), c.version.clone(), c.purl.clone());
+            let mut a: Vec<_> = full.iter().map(key).collect();
+            let mut b: Vec<_> = streamed.iter().map(key).collect();
+            a.sort();
+            b.sort();
+            assert_eq!(a, b, "padding {padding}");
+            assert!(!a.is_empty());
+        }
+    }
+
+    #[test]
+    fn streaming_ignores_non_go_binaries() {
+        let plain = vec![0x7f; 6 * 1024 * 1024];
+        assert!(
+            go_buildinfo_blob_from_reader(plain.as_slice())
+                .expect("io")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn cargo_auditable_excludes_build_and_root_and_flags_non_registry_sources() {
+        let json = r#"{"packages":[
+          {"name":"app","version":"1.0.0","source":"local","root":true,"dependencies":[1,2,3]},
+          {"name":"serde","version":"1.0.200","source":"crates.io","dependencies":[]},
+          {"name":"cc","version":"1.0.90","source":"crates.io","kind":"build"},
+          {"name":"forked","version":"0.3.0","source":"git"},
+          {"name":"log","version":"0.4.20","source":"crates.io","dependencies":[1]}
+        ]}"#;
+        let mut bin = b"\x7fELF".to_vec();
+        bin.extend(vec![0u8; 64]);
+        bin.extend(json.as_bytes());
+        let comps = inspect_binary_bytes(&bin);
+
+        let names: Vec<&str> = comps.iter().map(|c| c.name.as_str()).collect();
+        assert!(!names.contains(&"app"), "root crate is the product itself");
+        assert!(
+            !names.contains(&"cc"),
+            "build-only crates are not linked in"
+        );
+
+        let forked = find(&comps, "forked");
+        assert!(
+            forked.purl.is_none(),
+            "git crates must not be matched against crates.io"
+        );
+        assert!(forked.skipped_reason.as_deref().unwrap().contains("git"));
+
+        let log = find(&comps, "log");
+        assert_eq!(
+            log.dependencies,
+            vec!["pkg:cargo/serde@1.0.200".to_string()]
+        );
+    }
+}

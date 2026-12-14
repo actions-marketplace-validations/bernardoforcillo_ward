@@ -42,57 +42,303 @@ fn valid_go_version(ver: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
 }
 
-/// Extract Go module dependencies embedded in compiled Go binaries (`runtime/debug.BuildInfo`).
-pub fn extract_go_buildinfo(bytes: &[u8]) -> Vec<Component> {
-    let mut out = Vec::new();
-    let needle = b"dep\t";
-    let mut pos = 0;
+const GO_BUILDINFO_MAGIC: &[u8] = b"\xff Go buildinf:";
+const GO_BUILDINFO_HEADER: usize = 32;
+const GO_MODINFO_START: [u8; 16] = [
+    0x30, 0x77, 0xaf, 0x0c, 0x92, 0x74, 0x08, 0x02, 0x41, 0xe1, 0xc1, 0x07, 0xe6, 0xd6, 0x18, 0xe6,
+];
+const GO_MODINFO_END: [u8; 16] = [
+    0xf9, 0x32, 0x43, 0x31, 0x86, 0x18, 0x20, 0x72, 0x00, 0x82, 0x42, 0x10, 0x41, 0x16, 0xd8, 0xf2,
+];
 
-    while pos + needle.len() < bytes.len() {
-        let Some(rel) = bytes[pos..].windows(needle.len()).position(|w| w == needle) else {
+fn find_subslice(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    haystack
+        .get(from..)?
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .map(|p| p + from)
+}
+
+/// Read a uvarint-length-prefixed string at `pos`, returning `(bytes, next_pos)`.
+fn read_varint_string(bytes: &[u8], mut pos: usize) -> Option<(&[u8], usize)> {
+    let mut len: usize = 0;
+    let mut shift = 0u32;
+    loop {
+        let byte = *bytes.get(pos)?;
+        pos += 1;
+        len |= usize::from(byte & 0x7f).checked_shl(shift)?;
+        if byte & 0x80 == 0 {
             break;
-        };
-        let start = pos + rel;
-        let end = bytes[start..]
-            .iter()
-            .position(|&b| b == b'\n' || b == 0)
-            .map(|e| start + e)
-            .unwrap_or_else(|| (start + 256).min(bytes.len()));
-
-        if let Ok(line) = std::str::from_utf8(&bytes[start..end]) {
-            let mut parts = line.split('\t');
-            if parts.next() == Some("dep")
-                && let (Some(module), Some(version)) = (parts.next(), parts.next())
-                && valid_go_module_path(module)
-                && valid_go_version(version)
-            {
-                let purl = normalize_purl(Some(&format!("pkg:golang/{module}@{version}")));
-                let skipped_reason = if purl.is_some() {
-                    None
-                } else {
-                    Some("invalid or missing PURL".to_string())
-                };
-                out.push(Component {
-                    component_type: "library".to_string(),
-                    bom_ref: purl.clone(),
-                    name: module.to_string(),
-                    version: Some(version.to_string()),
-                    purl,
-                    supplier: None,
-                    licenses: Vec::new(),
-                    hashes: BTreeMap::new(),
-                    dependencies: Vec::new(),
-                    properties: BTreeMap::new(),
-                    skipped_reason,
-                });
-            }
         }
-        pos = end.saturating_add(1);
+        shift += 7;
+        if shift > 28 {
+            return None;
+        }
     }
+    let end = pos.checked_add(len)?;
+    Some((bytes.get(pos..end)?, end))
+}
 
+fn strip_modinfo_sentinels(info: &[u8]) -> &[u8] {
+    if info.len() >= 32 && info.starts_with(&GO_MODINFO_START) && info.ends_with(&GO_MODINFO_END) {
+        &info[16..info.len() - 16]
+    } else {
+        info
+    }
+}
+
+/// Locate `(go_version, module_info)` in a Go binary: the inline `BuildInfo` header
+/// (Go 1.18+), or the sentinel-delimited module info block used by older toolchains.
+fn locate_go_buildinfo(bytes: &[u8]) -> Option<(Option<String>, Vec<u8>)> {
+    if let Some(start) = find_subslice(bytes, GO_BUILDINFO_MAGIC, 0) {
+        let flags = *bytes.get(start + 15)?;
+        if flags & 0x2 != 0
+            && let Some((version, next)) = read_varint_string(bytes, start + GO_BUILDINFO_HEADER)
+            && let Some((modinfo, _)) = read_varint_string(bytes, next)
+        {
+            let version = String::from_utf8_lossy(version).into_owned();
+            return Some((Some(version), strip_modinfo_sentinels(modinfo).to_vec()));
+        }
+    }
+    let begin = find_subslice(bytes, &GO_MODINFO_START, 0)? + GO_MODINFO_START.len();
+    let end = find_subslice(bytes, &GO_MODINFO_END, begin)?;
+    Some((None, bytes[begin..end].to_vec()))
+}
+
+fn go_component(module: &str, version: &str, replaced_from: Option<String>) -> Component {
+    let purl = normalize_purl(Some(&format!("pkg:golang/{module}@{version}")));
+    let mut properties = BTreeMap::new();
+    if let Some(from) = replaced_from {
+        properties.insert("go:replaced-from".to_string(), from);
+    }
+    Component {
+        component_type: "library".to_string(),
+        bom_ref: purl.clone(),
+        name: module.to_string(),
+        version: Some(version.to_string()),
+        skipped_reason: if purl.is_some() {
+            None
+        } else {
+            Some("invalid or missing PURL".to_string())
+        },
+        purl,
+        supplier: None,
+        licenses: Vec::new(),
+        hashes: BTreeMap::new(),
+        dependencies: Vec::new(),
+        properties,
+    }
+}
+
+/// A module compiled from source (`(devel)`), which has no version to match against advisories.
+fn go_devel_component(module: &str) -> Component {
+    let mut comp = go_component(module, "(devel)", None);
+    comp.version = None;
+    comp.purl = None;
+    comp.bom_ref = None;
+    comp.skipped_reason = Some("module built from source (version `(devel)`)".to_string());
+    comp
+}
+
+/// Go standard library component for a toolchain version such as `go1.22.3`.
+///
+/// OSV tracks standard-library advisories under `pkg:golang/stdlib@<major.minor.patch>`.
+/// Pre-release or experiment builds are skipped because they cannot be matched reliably.
+fn go_stdlib_component(go_version: &str) -> Option<Component> {
+    let token = go_version.split_whitespace().next()?;
+    let raw = token.strip_prefix("go")?;
+    let mut parts = raw.split('.');
+    let major = parts.next()?;
+    let minor = parts.next()?;
+    let patch = parts.next().unwrap_or("0");
+    if parts.next().is_some()
+        || ![major, minor, patch]
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    let mut comp = go_component("stdlib", &format!("{major}.{minor}.{patch}"), None);
+    comp.properties
+        .insert("go:toolchain".to_string(), token.to_string());
+    Some(comp)
+}
+
+/// Parse the `dep` / `=>` lines of a Go module info block.
+///
+/// A `=>` line replaces the preceding `dep`: the replacement is what was actually compiled in.
+fn parse_go_modinfo(info: &str) -> Vec<Component> {
+    let mut out: Vec<Component> = Vec::new();
+    let mut last_dep: Option<(String, String)> = None;
+    for line in info.lines() {
+        let mut fields = line.split('\t');
+        match fields.next() {
+            Some("dep") => {
+                match (fields.next(), fields.next()) {
+                    (Some(module), Some(version))
+                        if valid_go_module_path(module) && valid_go_version(version) =>
+                    {
+                        last_dep = Some((module.to_string(), version.to_string()));
+                        out.push(go_component(module, version, None));
+                    }
+                    // Built from source (for example Kubernetes staging modules): no version
+                    // exists to look up, but the dependency must stay visible in the SBOM.
+                    (Some(module), Some("(devel)")) if valid_go_module_path(module) => {
+                        last_dep = Some((module.to_string(), "(devel)".to_string()));
+                        out.push(go_devel_component(module));
+                    }
+                    _ => last_dep = None,
+                }
+            }
+            Some("=>") => {
+                let Some((old_module, old_version)) = last_dep.take() else {
+                    continue;
+                };
+                let (Some(module), version) = (fields.next(), fields.next()) else {
+                    continue;
+                };
+                let origin = format!("{old_module}@{old_version}");
+                if let Some(slot) = out.last_mut() {
+                    *slot = match version {
+                        Some(v) if !v.is_empty() && valid_go_module_path(module) => {
+                            go_component(module, v, Some(origin))
+                        }
+                        // Local-path replacement: not a published module version.
+                        _ => {
+                            let mut local = go_component(&old_module, &old_version, Some(origin));
+                            local.purl = None;
+                            local.bom_ref = None;
+                            local.skipped_reason =
+                                Some(format!("replaced by local path `{module}`"));
+                            local
+                        }
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
     out
 }
 
+fn push_varint(out: &mut Vec<u8>, mut value: usize) {
+    loop {
+        let byte = (value & 0x7f) as u8;
+        value >>= 7;
+        if value == 0 {
+            out.push(byte);
+            return;
+        }
+        out.push(byte | 0x80);
+    }
+}
+
+/// Build a small stand-in executable image holding only a Go `BuildInfo` header, version
+/// and module info, so large binaries can be summarized without keeping them in memory.
+fn encode_go_buildinfo_blob(version: &str, modinfo: &[u8]) -> Vec<u8> {
+    let mut out = b"\x7fELF".to_vec();
+    let mut header = GO_BUILDINFO_MAGIC.to_vec();
+    header.extend_from_slice(&[8, 0x2]);
+    header.resize(GO_BUILDINFO_HEADER, 0);
+    out.extend(header);
+    push_varint(&mut out, version.len());
+    out.extend_from_slice(version.as_bytes());
+    push_varint(&mut out, modinfo.len());
+    out.extend_from_slice(modinfo);
+    out
+}
+
+/// Stream through `reader` looking for a Go `BuildInfo` block without buffering the whole file.
+///
+/// Returns a compact stand-in image (see [`inspect_binary_bytes`]) or `None` when the stream
+/// is not a Go binary with an inline `BuildInfo` (Go 1.18+). Memory use is bounded to a few MiB
+/// regardless of the binary size.
+pub fn go_buildinfo_blob_from_reader<R: Read>(mut reader: R) -> std::io::Result<Option<Vec<u8>>> {
+    const CHUNK: usize = 4 * 1024 * 1024;
+    const TAIL: u64 = 8 * 1024 * 1024;
+    let mut buf: Vec<u8> = Vec::with_capacity(CHUNK + GO_BUILDINFO_MAGIC.len());
+    let mut chunk = vec![0u8; CHUNK];
+    loop {
+        let n = reader.read(&mut chunk)?;
+        if n == 0 {
+            return Ok(None);
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(start) = find_subslice(&buf, GO_BUILDINFO_MAGIC, 0) {
+            let mut rest = buf.split_off(start);
+            reader.by_ref().take(TAIL).read_to_end(&mut rest)?;
+            return Ok(locate_go_buildinfo(&rest).and_then(|(version, modinfo)| {
+                version.map(|v| encode_go_buildinfo_blob(&v, &modinfo))
+            }));
+        }
+        let keep = (GO_BUILDINFO_MAGIC.len() - 1).min(buf.len());
+        buf.drain(..buf.len() - keep);
+    }
+}
+
+/// Inspect an executable file of any size.
+///
+/// Files up to `full_scan_limit` bytes are analyzed completely (Go and Rust `cargo-auditable`).
+/// Larger files are streamed for the Go `BuildInfo` only, because Go binaries routinely exceed
+/// tens of megabytes; Rust `cargo-auditable` data in such files is not searched.
+pub fn inspect_binary_file(
+    path: &std::path::Path,
+    size: u64,
+    full_scan_limit: u64,
+) -> Vec<Component> {
+    if size <= full_scan_limit {
+        return std::fs::read(path)
+            .map(|bytes| inspect_binary_bytes(&bytes))
+            .unwrap_or_default();
+    }
+    std::fs::File::open(path)
+        .and_then(go_buildinfo_blob_from_reader)
+        .ok()
+        .flatten()
+        .map(|blob| inspect_binary_bytes(&blob))
+        .unwrap_or_default()
+}
+
+/// Legacy heuristic: scan raw bytes for `dep\t<module>\t<version>` lines.
+fn scan_go_dep_lines(bytes: &[u8]) -> Vec<Component> {
+    let needle = b"dep\t";
+    let mut text = String::new();
+    let mut pos = 0;
+    while let Some(start) = find_subslice(bytes, needle, pos) {
+        let end = bytes[start..]
+            .iter()
+            .position(|&b| b == b'\n' || b == 0)
+            .map_or_else(|| (start + 256).min(bytes.len()), |e| start + e);
+        if let Ok(line) = std::str::from_utf8(&bytes[start..end]) {
+            text.push_str(line);
+            text.push('\n');
+        }
+        pos = end.saturating_add(1);
+    }
+    parse_go_modinfo(&text)
+}
+
+/// Extract Go dependencies embedded in compiled Go binaries (`runtime/debug.BuildInfo`).
+///
+/// Returns the module dependencies (honoring `replace` directives) plus the Go standard
+/// library for the toolchain that built the binary. Falls back to a line scan when the
+/// structured `BuildInfo` block cannot be located.
+pub fn extract_go_buildinfo(bytes: &[u8]) -> Vec<Component> {
+    if let Some((go_version, modinfo)) = locate_go_buildinfo(bytes) {
+        let mut out = Vec::new();
+        out.extend(go_version.as_deref().and_then(go_stdlib_component));
+        out.extend(parse_go_modinfo(&String::from_utf8_lossy(&modinfo)));
+        return out;
+    }
+    scan_go_dep_lines(bytes)
+}
+
+/// Parse a `cargo-auditable` payload.
+///
+/// Packages marked `kind: "build"` are compile-time tools that are not linked into the binary,
+/// and the `root` package is the binary itself; both are excluded. Crates from a git, local or
+/// other non-registry source stay in the SBOM but get no registry PURL, since looking them up on
+/// crates.io would match the wrong package.
 fn parse_auditable_json(json_bytes: &[u8]) -> Vec<Component> {
     let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(json_bytes) else {
         return Vec::new();
@@ -100,38 +346,94 @@ fn parse_auditable_json(json_bytes: &[u8]) -> Vec<Component> {
     let Some(packages) = root.get("packages").and_then(Value::as_array) else {
         return Vec::new();
     };
-    let mut out = Vec::new();
-    for pkg in packages {
+
+    struct Entry {
+        component: Component,
+        deps: Vec<usize>,
+    }
+    let mut entries: BTreeMap<usize, Entry> = BTreeMap::new();
+    for (idx, pkg) in packages.iter().enumerate() {
         let (Some(name), Some(version)) = (
             pkg.get("name").and_then(Value::as_str),
             pkg.get("version").and_then(Value::as_str),
         ) else {
             continue;
         };
-        if name.is_empty() || version.is_empty() {
+        if name.is_empty()
+            || version.is_empty()
+            || pkg.get("root").and_then(Value::as_bool) == Some(true)
+            || pkg.get("kind").and_then(Value::as_str) == Some("build")
+        {
             continue;
         }
-        let purl = normalize_purl(Some(&format!("pkg:cargo/{name}@{version}")));
-        let skipped_reason = if purl.is_some() {
-            None
+        let source = pkg
+            .get("source")
+            .and_then(Value::as_str)
+            .unwrap_or("crates.io");
+        let registry = matches!(source, "crates.io" | "registry");
+        let purl = if registry {
+            normalize_purl(Some(&format!("pkg:cargo/{name}@{version}")))
         } else {
-            Some("invalid or missing PURL".to_string())
+            None
         };
-        out.push(Component {
-            component_type: "library".to_string(),
-            bom_ref: purl.clone(),
-            name: name.to_string(),
-            version: Some(version.to_string()),
-            purl,
-            supplier: None,
-            licenses: Vec::new(),
-            hashes: BTreeMap::new(),
-            dependencies: Vec::new(),
-            properties: BTreeMap::new(),
-            skipped_reason,
-        });
+        let skipped_reason = if registry {
+            if purl.is_some() {
+                None
+            } else {
+                Some("invalid or missing PURL".to_string())
+            }
+        } else {
+            Some(format!("non-registry crate source `{source}`"))
+        };
+        let mut properties = BTreeMap::new();
+        properties.insert("cargo:source".to_string(), source.to_string());
+        let deps = pkg
+            .get("dependencies")
+            .and_then(Value::as_array)
+            .map(|d| {
+                d.iter()
+                    .filter_map(Value::as_u64)
+                    .map(|i| i as usize)
+                    .collect()
+            })
+            .unwrap_or_default();
+        entries.insert(
+            idx,
+            Entry {
+                component: Component {
+                    component_type: "library".to_string(),
+                    bom_ref: purl.clone(),
+                    name: name.to_string(),
+                    version: Some(version.to_string()),
+                    purl,
+                    supplier: None,
+                    licenses: Vec::new(),
+                    hashes: BTreeMap::new(),
+                    dependencies: Vec::new(),
+                    properties,
+                    skipped_reason,
+                },
+                deps,
+            },
+        );
     }
-    out
+
+    // Resolve index-based edges to PURLs, dropping edges to excluded or non-registry packages.
+    let purl_of: BTreeMap<usize, String> = entries
+        .iter()
+        .filter_map(|(i, e)| e.component.purl.clone().map(|p| (*i, p)))
+        .collect();
+    entries
+        .into_values()
+        .map(|mut e| {
+            e.component.dependencies = e
+                .deps
+                .iter()
+                .filter_map(|d| purl_of.get(d).cloned())
+                .collect();
+            e.component
+        })
+        .collect()
 }
 
 /// Extract Rust crate dependencies from `cargo-auditable` JSON or zlib-compressed audit payloads.
