@@ -443,6 +443,11 @@ impl NativeSbomScanner {
     }
 
     /// Register an additional custom [`LockfileParser`].
+    /// Registered lockfile parsers (used by conformance and robustness tests).
+    pub fn parsers(&self) -> &[Box<dyn LockfileParser>] {
+        &self.parsers
+    }
+
     pub fn with_parser(mut self, parser: impl LockfileParser + 'static) -> Self {
         self.parsers.push(Box::new(parser));
         self

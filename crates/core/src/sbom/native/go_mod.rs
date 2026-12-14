@@ -71,6 +71,63 @@ fn parse_require_entry(line: &str) -> Option<Component> {
     })
 }
 
+/// Parsed `replace old [ver] => new [ver]` targets keyed by `(module, version-or-empty)`.
+type Replacements = HashMap<(String, String), (String, Option<String>)>;
+
+fn parse_replace_entry(line: &str, out: &mut Replacements) {
+    let cleaned = line.split("//").next().unwrap_or("").trim();
+    let Some((left, right)) = cleaned.split_once("=>") else {
+        return;
+    };
+    let mut l = left.split_whitespace();
+    let mut r = right.split_whitespace();
+    let (Some(old), Some(new)) = (l.next(), r.next()) else {
+        return;
+    };
+    out.insert(
+        (old.to_string(), l.next().unwrap_or("").to_string()),
+        (new.to_string(), r.next().map(ToString::to_string)),
+    );
+}
+
+fn is_local_path(module: &str) -> bool {
+    module.starts_with("./") || module.starts_with("../") || module.starts_with('/')
+}
+
+fn apply_replacement(comp: &mut Component, replacements: &Replacements) {
+    let (Some(version), name) = (comp.version.clone(), comp.name.clone()) else {
+        return;
+    };
+    let Some((new_module, new_version)) = replacements
+        .get(&(name.clone(), version.clone()))
+        .or_else(|| replacements.get(&(name.clone(), String::new())))
+    else {
+        return;
+    };
+    comp.properties
+        .insert("go:replaced-from".to_string(), format!("{name}@{version}"));
+    match (is_local_path(new_module), new_version) {
+        (false, Some(new_version)) => {
+            let purl = normalize_purl(Some(&format!("pkg:golang/{new_module}@{new_version}")));
+            comp.skipped_reason = if purl.is_some() {
+                None
+            } else {
+                Some("invalid or missing PURL".to_string())
+            };
+            comp.name = new_module.clone();
+            comp.version = Some(new_version.clone());
+            comp.bom_ref = purl.clone();
+            comp.purl = purl;
+        }
+        _ => {
+            // Local path replacement: the code is not the published module version.
+            comp.skipped_reason = Some(format!("replaced by local path `{new_module}`"));
+            comp.purl = None;
+            comp.bom_ref = None;
+        }
+    }
+}
+
 impl LockfileParser for GoModParser {
     fn ecosystem(&self) -> &'static str {
         "golang"
@@ -82,11 +139,29 @@ impl LockfileParser for GoModParser {
 
     fn parse(&self, content: &str) -> Vec<Component> {
         let mut out = Vec::new();
+        let mut replacements = Replacements::new();
         let mut in_require_block = false;
+        let mut in_replace_block = false;
 
         for raw_line in content.lines() {
             let line = raw_line.trim();
             if line.is_empty() || line.starts_with("//") {
+                continue;
+            }
+            if line.starts_with("replace (") || line == "replace(" {
+                in_replace_block = true;
+                continue;
+            }
+            if in_replace_block {
+                if line == ")" {
+                    in_replace_block = false;
+                } else {
+                    parse_replace_entry(line, &mut replacements);
+                }
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("replace ") {
+                parse_replace_entry(rest, &mut replacements);
                 continue;
             }
             if line.starts_with("require (") || line == "require(" {
@@ -108,6 +183,9 @@ impl LockfileParser for GoModParser {
             {
                 out.push(comp);
             }
+        }
+        for comp in &mut out {
+            apply_replacement(comp, &replacements);
         }
         out
     }

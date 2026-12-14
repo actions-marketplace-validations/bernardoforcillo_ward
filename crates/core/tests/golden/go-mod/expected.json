@@ -1,0 +1,38 @@
+[
+  {
+    "bom_ref": "pkg:golang/github.com/fork/gin@v1.9.2",
+    "dependencies": [],
+    "hashes": {},
+    "licenses": [],
+    "name": "github.com/fork/gin",
+    "properties": {
+      "go:replaced-from": "github.com/gin-gonic/gin@v1.9.1"
+    },
+    "purl": "pkg:golang/github.com/fork/gin@v1.9.2",
+    "skipped_reason": null,
+    "type": "library",
+    "version": "v1.9.2"
+  },
+  {
+    "bom_ref": "pkg:golang/github.com/stretchr/testify@v1.8.4",
+    "dependencies": [],
+    "hashes": {},
+    "licenses": [],
+    "name": "github.com/stretchr/testify",
+    "purl": "pkg:golang/github.com/stretchr/testify@v1.8.4",
+    "skipped_reason": null,
+    "type": "library",
+    "version": "v1.8.4"
+  },
+  {
+    "bom_ref": "pkg:golang/golang.org/x/text@v0.14.0",
+    "dependencies": [],
+    "hashes": {},
+    "licenses": [],
+    "name": "golang.org/x/text",
+    "purl": "pkg:golang/golang.org/x/text@v0.14.0",
+    "skipped_reason": null,
+    "type": "library",
+    "version": "v0.14.0"
+  }
+]

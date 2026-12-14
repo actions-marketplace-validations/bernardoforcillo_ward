@@ -299,6 +299,7 @@ impl LockfileParser for PnpmLockParser {
 
     fn parse(&self, content: &str) -> Vec<Component> {
         let mut out = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         let mut in_packages = false;
 
         for raw_line in content.lines() {
@@ -316,11 +317,11 @@ impl LockfileParser for PnpmLockParser {
                 && trimmed.ends_with(':')
                 && let Some((name, version)) = parse_pnpm_pkg_key(trimmed)
             {
-                out.push(make_library_component(
-                    &name,
-                    &version,
-                    &format!("pkg:npm/{name}@{version}"),
-                ));
+                let purl = format!("pkg:npm/{name}@{version}");
+                // v9 lists a package under both `packages:` and `snapshots:`.
+                if seen.insert(purl.clone()) {
+                    out.push(make_library_component(&name, &version, &purl));
+                }
             }
         }
         out

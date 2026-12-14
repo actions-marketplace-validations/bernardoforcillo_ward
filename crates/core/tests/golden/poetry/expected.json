@@ -1,0 +1,28 @@
+[
+  {
+    "bom_ref": "pkg:pypi/certifi@2023.11.17",
+    "dependencies": [],
+    "hashes": {
+      "SHA-256": "e036ab49d5b79556f99cfc2d9320b34cfbe5be05c5871b51de9329f0603b0474"
+    },
+    "licenses": [],
+    "name": "certifi",
+    "purl": "pkg:pypi/certifi@2023.11.17",
+    "skipped_reason": null,
+    "type": "library",
+    "version": "2023.11.17"
+  },
+  {
+    "bom_ref": "pkg:pypi/requests@2.31.0",
+    "dependencies": [
+      "pkg:pypi/certifi@2023.11.17"
+    ],
+    "hashes": {},
+    "licenses": [],
+    "name": "requests",
+    "purl": "pkg:pypi/requests@2.31.0",
+    "skipped_reason": null,
+    "type": "library",
+    "version": "2.31.0"
+  }
+]

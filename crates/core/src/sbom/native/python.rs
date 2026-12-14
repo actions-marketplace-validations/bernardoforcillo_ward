@@ -16,8 +16,9 @@ fn normalize_pypi_name(name: &str) -> String {
     name.trim().to_ascii_lowercase().replace('_', "-")
 }
 
-fn make_pypi_component(name: &str, version: &str, sha256: Option<String>) -> Component {
-    let normalized_name = name.trim().to_ascii_lowercase();
+pub(crate) fn make_pypi_component(name: &str, version: &str, sha256: Option<String>) -> Component {
+    // PURL spec: PyPI names are lowercased with underscores replaced by dashes.
+    let normalized_name = name.trim().to_ascii_lowercase().replace('_', "-");
     let purl = normalize_purl(Some(&format!("pkg:pypi/{normalized_name}@{version}")));
     let mut hashes = BTreeMap::new();
     if let Some(h) = sha256 {

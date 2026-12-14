@@ -1,0 +1,46 @@
+[
+  {
+    "bom_ref": "pkg:pypi/django@4.2.7",
+    "dependencies": [],
+    "hashes": {},
+    "licenses": [],
+    "name": "django",
+    "purl": "pkg:pypi/django@4.2.7",
+    "skipped_reason": null,
+    "type": "library",
+    "version": "4.2.7"
+  },
+  {
+    "bom_ref": "pkg:pypi/numpy@1.26.2",
+    "dependencies": [],
+    "hashes": {},
+    "licenses": [],
+    "name": "numpy",
+    "purl": "pkg:pypi/numpy@1.26.2",
+    "skipped_reason": null,
+    "type": "library",
+    "version": "1.26.2"
+  },
+  {
+    "bom_ref": "pkg:pypi/requests@2.31.0",
+    "dependencies": [],
+    "hashes": {},
+    "licenses": [],
+    "name": "requests",
+    "purl": "pkg:pypi/requests@2.31.0",
+    "skipped_reason": null,
+    "type": "library",
+    "version": "2.31.0"
+  },
+  {
+    "bom_ref": "pkg:pypi/urllib3@2.0.7",
+    "dependencies": [],
+    "hashes": {},
+    "licenses": [],
+    "name": "urllib3",
+    "purl": "pkg:pypi/urllib3@2.0.7",
+    "skipped_reason": null,
+    "type": "library",
+    "version": "2.0.7"
+  }
+]

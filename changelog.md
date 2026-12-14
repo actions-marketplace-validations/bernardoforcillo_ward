@@ -4,7 +4,19 @@ All notable changes to this project will be documented here.
 
 ## Unreleased
 
+### Fixed
+- **`go.mod`** `replace` directives are applied; **`pom.xml`** `${property}` versions are resolved
+  and unresolvable ones remain in the SBOM with a recorded reason instead of disappearing;
+  **`pnpm-lock.yaml`** no longer lists a package twice; PyPI PURLs use dashes per the PURL spec.
+
 ### Added
+- **Parser quality gates**: golden-file conformance tests for 12 ecosystems
+  (`WARD_UPDATE_GOLDEN=1` regenerates them), a deterministic fuzz suite that mutates every
+  fixture and feeds pathological input to every parser, and a scaling benchmark
+  (`cargo run --release -p ward-core --example bench_parsers`).
+- **Resilient, parallel networking**: transient HTTP failures are retried with backoff; OSV batches,
+  advisory lookups and EUVD enrichment run in parallel (`WARD_CONCURRENCY`, default 8); workspace
+  scans read projects in parallel and query OSV once for all unique PURLs.
 - **Resilient, parallel networking**: transient HTTP failures are retried with backoff; OSV batches,
   advisory lookups and EUVD enrichment run in parallel (`WARD_CONCURRENCY`, default 8); workspace
   scans read projects in parallel and query OSV once for all unique PURLs.

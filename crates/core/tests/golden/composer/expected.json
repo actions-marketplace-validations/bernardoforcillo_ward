@@ -1,0 +1,43 @@
+[
+  {
+    "bom_ref": "pkg:composer/monolog/monolog@3.5.0",
+    "dependencies": [
+      "pkg:composer/psr/log@3.0.0"
+    ],
+    "hashes": {},
+    "licenses": [
+      "MIT"
+    ],
+    "name": "monolog/monolog",
+    "purl": "pkg:composer/monolog/monolog@3.5.0",
+    "skipped_reason": null,
+    "type": "library",
+    "version": "3.5.0"
+  },
+  {
+    "bom_ref": "pkg:composer/phpunit/phpunit@10.5.3",
+    "dependencies": [],
+    "hashes": {},
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "phpunit/phpunit",
+    "purl": "pkg:composer/phpunit/phpunit@10.5.3",
+    "skipped_reason": null,
+    "type": "library",
+    "version": "10.5.3"
+  },
+  {
+    "bom_ref": "pkg:composer/psr/log@3.0.0",
+    "dependencies": [],
+    "hashes": {},
+    "licenses": [
+      "MIT"
+    ],
+    "name": "psr/log",
+    "purl": "pkg:composer/psr/log@3.0.0",
+    "skipped_reason": null,
+    "type": "library",
+    "version": "3.0.0"
+  }
+]

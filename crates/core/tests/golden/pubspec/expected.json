@@ -1,0 +1,24 @@
+[
+  {
+    "bom_ref": "pkg:pub/async@2.11.0",
+    "dependencies": [],
+    "hashes": {},
+    "licenses": [],
+    "name": "async",
+    "purl": "pkg:pub/async@2.11.0",
+    "skipped_reason": null,
+    "type": "library",
+    "version": "2.11.0"
+  },
+  {
+    "bom_ref": "pkg:pub/http@1.1.2",
+    "dependencies": [],
+    "hashes": {},
+    "licenses": [],
+    "name": "http",
+    "purl": "pkg:pub/http@1.1.2",
+    "skipped_reason": null,
+    "type": "library",
+    "version": "1.1.2"
+  }
+]
