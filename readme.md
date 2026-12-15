@@ -138,7 +138,7 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v4
-      - uses: bernardoforcillo/ward@v0.1.0
+      - uses: bernardoforcillo/ward@v0.2.0
         with:
           target: .
           format: sarif
@@ -154,7 +154,7 @@ To sign `cyclonedx` or `vex` output, store an Ed25519 PKCS#8 PEM private key as 
 secret and pass it with the `sbom-sign-key` input:
 
 ```yaml
-      - uses: bernardoforcillo/ward@v0.1.0
+      - uses: bernardoforcillo/ward@v0.2.0
         with:
           format: cyclonedx
           output: sbom.cdx.json
@@ -530,7 +530,7 @@ ecosystems without double-counting components across parent and child folders.
 
 ## Prebuilt releases
 
-Push a version tag such as `v0.1.0` to trigger builds for Linux, macOS, and
+Push a version tag such as `v0.2.0` to trigger builds for Linux, macOS, and
 Windows. Download the matching archive from the
 [GitHub Releases page](https://github.com/bernardoforcillo/ward/releases),
 extract it, and put the `ward` executable on your `PATH`.

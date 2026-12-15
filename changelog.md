@@ -4,6 +4,8 @@ All notable changes to this project will be documented here.
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-15
+
 ### Added
 - **Scan scope, like a Docker build context.** `--dir PATH` sets the context root,
   `--exclude GLOB` (repeatable) and a `.wardignore` file skip directories, and `--project
