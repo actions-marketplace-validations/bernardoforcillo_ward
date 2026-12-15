@@ -8,6 +8,7 @@ pub mod euvd;
 pub mod hashfetch;
 pub mod http;
 pub mod kev;
+pub mod licenses;
 pub mod matcher;
 pub mod models;
 pub mod nvd;
@@ -42,6 +43,22 @@ pub struct ScanOptions {
     pub sbom_supplier: Option<SbomEntity>,
     /// Download registry archives to compute missing SHA-512 hashes (crates.io, Go proxy).
     pub hash_download: bool,
+    /// Look up missing licenses on deps.dev.
+    pub license_lookup: bool,
+}
+
+/// Fill missing licenses from deps.dev when `--license-lookup` is on.
+pub(crate) fn apply_license_lookup(result: &mut ScanResult, opts: &ScanOptions, cache: &Cache) {
+    if !opts.license_lookup {
+        return;
+    }
+    let report = licenses::enrich_licenses(&mut result.sbom.components, cache);
+    if report.unreachable > 0 {
+        result.warnings.push(format!(
+            "deps.dev was unreachable for {} component(s); their licenses stay unknown.",
+            report.unreachable
+        ));
+    }
 }
 
 /// Compute missing SHA-512 hashes when `--hash-download` is on, recording problems as warnings.
@@ -98,6 +115,7 @@ pub fn run_scan(opts: &ScanOptions, cache: &Cache) -> Result<ScanResult> {
 
     let mut result = pipeline.execute(&opts.target)?;
     apply_hash_download(&mut result, opts, cache);
+    apply_license_lookup(&mut result, opts, cache);
     if opts.sbom_author.is_some() {
         result.sbom.metadata.author = opts.sbom_author.clone();
     }

@@ -3,6 +3,7 @@
 mod euvd;
 mod hashes;
 mod kev;
+mod licenses;
 mod osv;
 mod scans;
 
@@ -86,6 +87,11 @@ impl Cache {
                     fetched_at TEXT NOT NULL,
                     sha256 TEXT NOT NULL,
                     sha512 TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS license_cache (
+                    purl TEXT PRIMARY KEY,
+                    fetched_at TEXT NOT NULL,
+                    licenses_json TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS scans (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,

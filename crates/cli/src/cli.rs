@@ -148,7 +148,7 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Commands {
     /// Generate or ingest an SBOM and match components against OSV + CISA KEV.
-    Scan(ScanArgs),
+    Scan(Box<ScanArgs>),
     /// Check native SBOM scanner, local cache, and OSV reachability.
     Doctor(DoctorArgs),
     /// Download or refresh the CISA KEV catalog into the local cache.
@@ -237,6 +237,15 @@ pub struct ScanArgs {
     /// requires (cached; size cap `WARD_HASH_MAX_BYTES`, default 64 MiB).
     #[arg(long = "hash-download")]
     pub hash_download: bool,
+
+    /// Look up missing component licenses on deps.dev (cached for 14 days).
+    #[arg(long = "license-lookup")]
+    pub license_lookup: bool,
+
+    /// Exit 1 when a component's license is denied (comma-separated SPDX ids, case-insensitive;
+    /// a trailing `*` is a prefix, e.g. `GPL-*,AGPL-*`). `OR` alternatives need all to be denied.
+    #[arg(long = "license-deny", value_delimiter = ',')]
+    pub license_deny: Vec<String>,
 
     /// Suppress non-essential output.
     #[arg(long)]

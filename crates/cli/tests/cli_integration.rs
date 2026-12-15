@@ -467,3 +467,66 @@ fn lint_sbom_scores_profiles_and_strict_fails_on_gaps() {
         .expect("run lint-sbom missing");
     assert_eq!(missing.status.code(), Some(2));
 }
+
+#[test]
+fn license_deny_uses_looked_up_licenses_and_respects_or_alternatives() {
+    let dir = tempdir().expect("tempdir");
+    let cache = Cache::open(dir.path().join("cache.db")).expect("open cache");
+    cache
+        .save_kev_catalog(&json!({ "vulnerabilities": [] }))
+        .expect("save kev");
+    let seed = |purl: &str, license: &str| {
+        cache.save_osv(purl, &[]).expect("save osv");
+        cache
+            .save_licenses(purl, &[license.to_string()])
+            .expect("save licenses");
+    };
+    seed("pkg:npm/copyleft@1.0.0", "AGPL-3.0-only");
+    seed("pkg:npm/dual@1.0.0", "MIT OR AGPL-3.0-only");
+    drop(cache);
+
+    let write_sbom = |name: &str, purl_name: &str| {
+        let path = dir.path().join(name);
+        fs::write(
+            &path,
+            json!({
+                "bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
+                "components": [{ "type": "library", "name": purl_name, "version": "1.0.0",
+                                 "purl": format!("pkg:npm/{purl_name}@1.0.0") }]
+            })
+            .to_string(),
+        )
+        .expect("write sbom");
+        path
+    };
+    let run = |path: &std::path::Path, extra: &[&str]| {
+        Command::new(ward_bin())
+            .env("WARD_HOME", dir.path())
+            .args(["scan"])
+            .arg(path)
+            .args(["--fail-on", "none"])
+            .args(extra)
+            .output()
+            .expect("run scan")
+    };
+
+    let copyleft = write_sbom("a.cdx.json", "copyleft");
+    let denied = run(&copyleft, &["--license-lookup", "--license-deny", "agpl-*"]);
+    assert_eq!(denied.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("license denied"));
+
+    // Without the lookup the license is unknown, so nothing is denied.
+    assert!(
+        run(&copyleft, &["--license-deny", "agpl-*"])
+            .status
+            .success()
+    );
+
+    // One permissive OR alternative keeps the dual-licensed component allowed.
+    let dual = write_sbom("b.cdx.json", "dual");
+    assert!(
+        run(&dual, &["--license-lookup", "--license-deny", "agpl-*"])
+            .status
+            .success()
+    );
+}

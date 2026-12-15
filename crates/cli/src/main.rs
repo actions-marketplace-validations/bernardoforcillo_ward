@@ -12,7 +12,7 @@ use crate::cli::{Cli, Commands};
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
-        Commands::Scan(args) => commands::scan::run(args),
+        Commands::Scan(args) => commands::scan::run(*args),
         Commands::Doctor(args) => commands::doctor::run(args),
         Commands::Kev(args) => commands::kev::run(args),
         Commands::Report(args) => commands::report::run(args),

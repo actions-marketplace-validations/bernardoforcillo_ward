@@ -171,6 +171,8 @@ ward scan [TARGET]
   --sbom-sign-key PEM_FILE                 (or WARD_SBOM_SIGN_KEY = PEM contents)
   --cdx-version {1.6,1.7}                  (default: 1.6; cyclonedx and vex output)
   --bundle DIR                             (evidence bundle: SBOM + VEX + manifest)
+  --license-lookup                         (fill missing licenses from deps.dev)
+  --license-deny SPDX[,SPDX...]            (exit 1 on denied licenses, e.g. 'GPL-*,AGPL-*')
   --hash-download                          (compute SHA-512 from crates.io / Go proxy archives)
   --vex-file FILE                          (repeatable; OpenVEX or CycloneDX VEX)
   --quiet / --verbose
@@ -288,6 +290,21 @@ executable, archive and structured properties. CERT-In's identifier format
 any PURL. The ACN one-level depth rule
 conflicts with the transitive coverage required elsewhere and is not modeled. Japan
 (METI) is not included because its guide could not be verified.
+
+### Licenses (`--license-lookup`, `--license-deny`)
+
+Many lockfiles carry no license data (npm v1, Go, `Cargo.lock`, pip). `--license-lookup` asks the
+public [deps.dev](https://deps.dev) API for components that declare none (cargo, npm, PyPI, NuGet,
+Go, Maven) and records the answer, which also improves the BSI/CISA license checks. Answers are
+cached for 14 days; an unreachable API leaves licenses unknown and adds a warning. deps.dev reports
+`non-standard` for licenses it cannot map to SPDX: Ward treats those as unknown.
+
+`--license-deny GPL-*,AGPL-3.0-only` exits 1 when a component's license is on the list. Ids are
+compared case-insensitively, a trailing `*` matches a prefix, and `+` suffixes are ignored. For an
+SPDX expression, every `OR` alternative must contain a denied license (a permissive alternative
+keeps the component allowed), one denied term in an `AND` denies it, and a `WITH` exception does
+not lift the denial. Unknown or empty licenses are never denied, so combine the flag with
+`--license-lookup` for useful coverage. This is a policy gate, not legal advice.
 
 ### SHA-512 hashes (`--hash-download`)
 

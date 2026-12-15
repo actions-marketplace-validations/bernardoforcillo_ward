@@ -111,6 +111,18 @@ impl ScanOutcome {
         }
     }
 
+    fn license_violations(&self, deny: &[String]) -> Vec<ward_core::licenses::Violation> {
+        use ward_core::licenses::find_violations;
+        match self {
+            Self::Single(res) => find_violations(&res.sbom.components, deny),
+            Self::Workspace(ws) => ws
+                .projects
+                .iter()
+                .flat_map(|p| find_violations(&p.result.sbom.components, deny))
+                .collect(),
+        }
+    }
+
     fn label(&self) -> &'static str {
         match self {
             Self::Single(_) => "Scan",
@@ -220,6 +232,7 @@ pub fn run(args: ScanArgs) -> ExitCode {
         sbom_author,
         sbom_supplier,
         hash_download: args.hash_download,
+        license_lookup: args.license_lookup,
     };
 
     let outcome = if args.workspace {
@@ -363,6 +376,21 @@ pub fn run(args: ScanArgs) -> ExitCode {
             Some(&format!(
                 "{} incomplete: {unverified} component(s) could not be verified. Re-run online or pass --allow-partial.",
                 outcome.label()
+            )),
+        );
+    }
+
+    let violations = outcome.license_violations(&args.license_deny);
+    if !violations.is_empty() {
+        for v in violations.iter().take(20) {
+            eprintln!("license denied: {} ({})", v.component, v.license);
+        }
+        return exit_with(
+            1,
+            Some(&format!(
+                "{} failed --license-deny: {} component(s) use a denied license.",
+                outcome.label(),
+                violations.len()
             )),
         );
     }

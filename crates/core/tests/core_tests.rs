@@ -504,6 +504,7 @@ fn workspace_discovers_and_scans_multilanguage_monorepo_without_double_counting(
         sbom_author: None,
         sbom_supplier: None,
         hash_download: false,
+        license_lookup: false,
     };
     let ws = run_workspace_scan(&opts, &cache).expect("workspace scan");
 

@@ -22,6 +22,14 @@ inputs:
     description: "Optional file path to write the formatted output."
     required: false
     default: ""
+  license-lookup:
+    description: "Look up missing component licenses on deps.dev."
+    required: false
+    default: "false"
+  license-deny:
+    description: "Comma-separated SPDX licenses that fail the scan (e.g. GPL-*,AGPL-*)."
+    required: false
+    default: ""
   hash-download:
     description: "Download crates.io and Go-proxy archives to compute SHA-512 hashes (BSI TR-03183-2)."
     required: false
@@ -71,6 +79,8 @@ runs:
     INPUT_FAIL_ON: ${{ inputs.fail-on }}
     INPUT_CDX_VERSION: ${{ inputs.cdx-version }}
     INPUT_BUNDLE: ${{ inputs.bundle }}
+    INPUT_LICENSE_LOOKUP: ${{ inputs.license-lookup }}
+    INPUT_LICENSE_DENY: ${{ inputs.license-deny }}
     INPUT_HASH_DOWNLOAD: ${{ inputs.hash-download }}
     INPUT_ALLOW_PARTIAL: ${{ inputs.allow-partial }}
     INPUT_ENRICH: ${{ inputs.enrich }}

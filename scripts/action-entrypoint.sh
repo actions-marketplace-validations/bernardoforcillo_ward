@@ -29,6 +29,14 @@ if [ -n "${INPUT_BUNDLE:-}" ]; then
   set -- "$@" --bundle "$INPUT_BUNDLE"
 fi
 
+if [ "${INPUT_LICENSE_LOOKUP:-false}" = "true" ]; then
+  set -- "$@" --license-lookup
+fi
+
+if [ -n "${INPUT_LICENSE_DENY:-}" ]; then
+  set -- "$@" --license-deny "$INPUT_LICENSE_DENY"
+fi
+
 if [ "${INPUT_HASH_DOWNLOAD:-false}" = "true" ]; then
   set -- "$@" --hash-download
 fi

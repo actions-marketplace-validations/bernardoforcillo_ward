@@ -26,6 +26,10 @@ All notable changes to this project will be documented here.
   **`pnpm-lock.yaml`** no longer lists a package twice; PyPI PURLs use dashes per the PURL spec.
 
 ### Added
+- **`--license-lookup` and `--license-deny`** (Action inputs `license-lookup`, `license-deny`):
+  fills missing licenses from deps.dev (cached 14 days) and exits 1 when a component uses a denied
+  license. Deny patterns are case-insensitive SPDX ids with an optional trailing `*`; for `OR`
+  expressions every alternative must be denied.
 - **`--hash-download`** (Action input `hash-download`): computes the SHA-512 BSI TR-03183-2
   requires by downloading crates.io and Go-proxy archives (cached, size-capped by
   `WARD_HASH_MAX_BYTES`, parallel). For crates.io the lockfile SHA-256 is cross-checked against the

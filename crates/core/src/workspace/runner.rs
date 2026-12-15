@@ -107,6 +107,7 @@ pub fn run_workspace_scan(opts: &ScanOptions, cache: &Cache) -> Result<Workspace
         let target_str = project.path.to_string_lossy().to_string();
         let mut result = pipeline.execute(&target_str)?;
         crate::apply_hash_download(&mut result, opts, cache);
+        crate::apply_license_lookup(&mut result, opts, cache);
         if opts.sbom_author.is_some() {
             result.sbom.metadata.author = opts.sbom_author.clone();
         }
