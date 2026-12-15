@@ -271,14 +271,19 @@ only the legacy BSI license/supplier warnings are shown.
 | `bsi` | BSI TR-03183-2 | license, supplier, **SHA-512 hash**, **no embedded vulnerabilities**, version, PURL, author, timestamp, product, transitive dependencies |
 | `ntia` | NTIA minimum elements (2021) | supplier, version, PURL, top-level dependencies, author, timestamp |
 | `cisa` | 2026 Minimum Elements (CISA, NSA, ANSSI, BSI, CERT-In, ACN, METI, ASD and others) | producer, version, PURL, hash, license, transitive dependencies, author, timestamp, tool, generation context, signature |
-| `certin` | India CERT-In SBOM guidelines v2.0 | the fields Ward can express |
+| `certin` | India CERT-In SBOM guidelines v2.0 (Table 5, 21 data fields) | 9 of the 21 fields: name, version, supplier, license, dependencies, hash, author, timestamp, unique identifier (PURL) |
 | `acn` | Italy ACN procurement guideline (Law 90/2024, art. 14) | version, supplier, supplier URL, product |
 
 Ward records the **generation context** as a CycloneDX `metadata.lifecycles` phase:
 `pre-build` for lockfile and directory scans, `post-build` for container images.
 
-Not covered because Ward has no field for them: producer country (ACN), component
-description, end-of-life date and criticality (CERT-In). The ACN one-level depth rule
+Not covered because Ward has no field for them: producer country (ACN). Of the 21 CERT-In data
+fields, `certin` scores the 9 listed above; vulnerabilities are delivered in the VEX documents, not
+the SBOM; and 11 are not scored because Ward cannot fill them from lockfiles: description, origin,
+patch status, release date, end-of-life date, criticality, usage restrictions, comments, and the
+executable, archive and structured properties. CERT-In's identifier format
+(`pkg:supplier/Org/Name@Version`) differs from the ecosystem PURLs Ward emits; the check accepts
+any PURL. The ACN one-level depth rule
 conflicts with the transitive coverage required elsewhere and is not modeled. Japan
 (METI) is not included because its guide could not be verified.
 
