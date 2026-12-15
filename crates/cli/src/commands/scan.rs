@@ -133,15 +133,21 @@ fn resolve_output_format(
     output: Option<&Path>,
 ) -> Result<OutputFormat, String> {
     match (explicit, output) {
-        (Some(FormatArg::Table), Some(_)) => Err(
-            "Cannot write `--format table` to `--output`. Pass `--format {json,cyclonedx,spdx,spdx3,vex,openvex,csaf-vex,sarif,markdown}` or omit `--format` to infer it from the file extension."
-                .to_string(),
-        ),
+        (Some(FormatArg::Table), Some(_)) => Err(format!(
+            "Cannot write `--format table` to `--output`. Pass `--format {{{}}}` or omit `--format` to infer it from the file extension.",
+            OutputFormat::file_format_list()
+        )),
         (Some(fmt), _) => Ok(fmt.into()),
         (None, Some(path)) => infer_format_from_path(path).ok_or_else(|| {
             format!(
-                "Cannot infer output format from '{}'. Pass `--format {{json,cyclonedx,spdx,spdx3,vex,openvex,csaf-vex,sarif,markdown}}` or use a recognized extension (.json, .cdx.json, .spdx.json, .spdx3.json, .vex.json, .openvex.json, .csaf.json, .sarif, .md).",
-                path.display()
+                "Cannot infer output format from '{}'. Pass `--format {{{}}}` or use a recognized extension ({}).",
+                path.display(),
+                OutputFormat::file_format_list(),
+                OutputFormat::SUFFIXES
+                    .iter()
+                    .map(|(suffix, _)| *suffix)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )
         }),
         (None, None) => Ok(OutputFormat::Table),

@@ -27,40 +27,16 @@ notification deadlines begin only after human assessment.";
 
 /// Infer an [`OutputFormat`] from an output file's extension.
 ///
-/// Recognizes `.sarif` / `.sarif.json`, `.md` / `.markdown`, `.cdx.json`, `.spdx.json`, and `.json`.
+/// The recognized suffixes are listed in [`OutputFormat::SUFFIXES`].
 pub fn infer_format_from_path(path: &Path) -> Option<OutputFormat> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())?
         .to_ascii_lowercase();
-    if name.ends_with(".sarif") || name.ends_with(".sarif.json") {
-        return Some(OutputFormat::Sarif);
-    }
-    if name.ends_with(".md") || name.ends_with(".markdown") {
-        return Some(OutputFormat::Markdown);
-    }
-    if name.ends_with(".csaf.json") {
-        return Some(OutputFormat::CsafVex);
-    }
-    if name.ends_with(".openvex.json") {
-        return Some(OutputFormat::Openvex);
-    }
-    if name.ends_with(".vex.json") {
-        return Some(OutputFormat::Vex);
-    }
-    if name.ends_with(".cdx.json") {
-        return Some(OutputFormat::Cyclonedx);
-    }
-    if name.ends_with(".spdx3.json") {
-        return Some(OutputFormat::Spdx3);
-    }
-    if name.ends_with(".spdx.json") {
-        return Some(OutputFormat::Spdx);
-    }
-    if name.ends_with(".json") {
-        return Some(OutputFormat::Json);
-    }
-    None
+    OutputFormat::SUFFIXES
+        .iter()
+        .find(|(suffix, _)| name.ends_with(suffix))
+        .map(|(_, format)| *format)
 }
 
 /// Serialize a [`ScanResult`] into the requested output format.

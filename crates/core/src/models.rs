@@ -33,6 +33,49 @@ pub enum OutputFormat {
 }
 
 impl OutputFormat {
+    /// Every format, in documentation order.
+    pub const ALL: [OutputFormat; 10] = [
+        Self::Table,
+        Self::Json,
+        Self::Cyclonedx,
+        Self::Spdx,
+        Self::Spdx3,
+        Self::Vex,
+        Self::Openvex,
+        Self::CsafVex,
+        Self::Sarif,
+        Self::Markdown,
+    ];
+
+    /// File-name suffixes used to infer a format from `--output`. Order matters: the first
+    /// matching suffix wins, so specific suffixes (`.vex.json`) precede the generic `.json`.
+    pub const SUFFIXES: &'static [(&'static str, OutputFormat)] = &[
+        (".sarif.json", Self::Sarif),
+        (".sarif", Self::Sarif),
+        (".md", Self::Markdown),
+        (".markdown", Self::Markdown),
+        (".csaf.json", Self::CsafVex),
+        (".openvex.json", Self::Openvex),
+        (".vex.json", Self::Vex),
+        (".cdx.json", Self::Cyclonedx),
+        (".spdx3.json", Self::Spdx3),
+        (".spdx.json", Self::Spdx),
+        (".json", Self::Json),
+    ];
+
+    /// Formats that can be written to a file (everything except the terminal table).
+    pub fn file_formats() -> impl Iterator<Item = OutputFormat> {
+        Self::ALL.into_iter().filter(|f| *f != Self::Table)
+    }
+
+    /// `json,cyclonedx,…` list of file formats, for error messages.
+    pub fn file_format_list() -> String {
+        Self::file_formats()
+            .map(|f| f.as_str())
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+
     /// Lowercase string identifier for this format.
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -492,5 +535,46 @@ mod kev_overdue_tests {
         assert!(!result_with(Some(past), false).fails(FailOn::KevOverdue));
         // Plain `kev` still fails on a not-yet-due finding.
         assert!(result_with(Some(future), true).fails(FailOn::Kev));
+    }
+}
+
+#[cfg(test)]
+mod format_registry_tests {
+    use super::OutputFormat;
+    use std::collections::HashSet;
+
+    #[test]
+    fn every_file_format_has_a_unique_name_and_an_inferable_suffix() {
+        let names: HashSet<_> = OutputFormat::ALL.iter().map(|f| f.as_str()).collect();
+        assert_eq!(names.len(), OutputFormat::ALL.len(), "duplicate as_str");
+        for format in OutputFormat::file_formats() {
+            assert!(
+                OutputFormat::SUFFIXES.iter().any(|(_, f)| *f == format),
+                "{} cannot be inferred from any file suffix",
+                format.as_str()
+            );
+        }
+    }
+
+    #[test]
+    fn specific_suffixes_precede_the_generic_json_suffix() {
+        let pos = |s: &str| {
+            OutputFormat::SUFFIXES
+                .iter()
+                .position(|(x, _)| *x == s)
+                .unwrap()
+        };
+        for specific in [
+            ".vex.json",
+            ".cdx.json",
+            ".spdx.json",
+            ".spdx3.json",
+            ".csaf.json",
+        ] {
+            assert!(
+                pos(specific) < pos(".json"),
+                "{specific} must precede .json"
+            );
+        }
     }
 }
