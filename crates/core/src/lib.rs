@@ -18,12 +18,13 @@ pub mod pipeline;
 pub mod providers;
 pub mod report;
 pub mod sbom;
+pub mod scope;
 pub mod vexfile;
 pub mod workspace;
 
 use crate::cache::Cache;
 use crate::error::Result;
-use crate::models::{EnrichMode, SbomEntity, ScanResult};
+use crate::models::{EnrichProvider, SbomEntity, ScanResult};
 use crate::pipeline::ScanPipeline;
 use crate::providers::{
     CisaKevProvider, EpssEnricher, EuvdEnricher, NativeSbomProvider, NvdEnricher,
@@ -35,8 +36,8 @@ use crate::providers::{
 pub struct ScanOptions {
     /// Target directory, lockfile, or CycloneDX JSON file.
     pub target: String,
-    /// Optional vulnerability score enrichment provider.
-    pub enrich: EnrichMode,
+    /// Vulnerability enrichment providers to run (any subset; empty = OSV + CISA KEV only).
+    pub enrich: Vec<EnrichProvider>,
     /// Optional SBOM creator/author metadata (BSI TR-03183-2).
     pub sbom_author: Option<SbomEntity>,
     /// Optional SBOM supplier/manufacturer metadata (BSI TR-03183-2).
@@ -45,9 +46,11 @@ pub struct ScanOptions {
     pub hash_download: bool,
     /// Look up missing licenses on deps.dev.
     pub license_lookup: bool,
+    /// Exclusions and project selection inside the target directory.
+    pub scope: scope::Scope,
 }
 
-/// Fill missing licenses from deps.dev when `--license-lookup` is on.
+/// Fill missing licenses from deps.dev when `--enrich licenses` is on.
 pub(crate) fn apply_license_lookup(result: &mut ScanResult, opts: &ScanOptions, cache: &Cache) {
     if !opts.license_lookup {
         return;
@@ -61,7 +64,7 @@ pub(crate) fn apply_license_lookup(result: &mut ScanResult, opts: &ScanOptions, 
     }
 }
 
-/// Compute missing SHA-512 hashes when `--hash-download` is on, recording problems as warnings.
+/// Compute missing SHA-512 hashes when `--enrich hashes` is on, recording problems as warnings.
 pub(crate) fn apply_hash_download(result: &mut ScanResult, opts: &ScanOptions, cache: &Cache) {
     if !opts.hash_download {
         return;
@@ -86,7 +89,8 @@ pub(crate) fn apply_hash_download(result: &mut ScanResult, opts: &ScanOptions, c
 
 /// Run a full native SBOM -> OSV -> CISA KEV scan using the default [`ScanPipeline`].
 pub fn run_scan(opts: &ScanOptions, cache: &Cache) -> Result<ScanResult> {
-    let sbom_provider = NativeSbomProvider::new();
+    let excluded = opts.scope.excluded_dirs(&paths::expand_tilde(&opts.target));
+    let sbom_provider = NativeSbomProvider::new().with_excluded_dirs(excluded);
     let advisory_provider = OsvAdvisoryProvider::new(cache);
     let kev_provider = CisaKevProvider::new(cache, false);
     let nvd_enricher = NvdEnricher;
@@ -94,22 +98,18 @@ pub fn run_scan(opts: &ScanOptions, cache: &Cache) -> Result<ScanResult> {
     let euvd_enricher = EuvdEnricher::new(cache);
 
     let mut pipeline = ScanPipeline::new(&sbom_provider, &advisory_provider, &kev_provider);
-    match opts.enrich {
-        EnrichMode::None => {}
-        EnrichMode::Nvd => {
-            pipeline = pipeline.with_enricher(&nvd_enricher);
-        }
-        EnrichMode::Epss => {
-            pipeline = pipeline.with_enricher(&epss_enricher);
-        }
-        EnrichMode::Euvd => {
-            pipeline = pipeline.with_enricher(&euvd_enricher);
-        }
-        EnrichMode::All => {
-            pipeline = pipeline
-                .with_enricher(&epss_enricher)
-                .with_enricher(&euvd_enricher)
-                .with_enricher(&nvd_enricher);
+    // Fixed order (EPSS, EUVD, NVD) regardless of how the providers were requested.
+    for provider in [
+        EnrichProvider::Epss,
+        EnrichProvider::Euvd,
+        EnrichProvider::Nvd,
+    ] {
+        if opts.enrich.contains(&provider) {
+            pipeline = match provider {
+                EnrichProvider::Epss => pipeline.with_enricher(&epss_enricher),
+                EnrichProvider::Euvd => pipeline.with_enricher(&euvd_enricher),
+                EnrichProvider::Nvd => pipeline.with_enricher(&nvd_enricher),
+            };
         }
     }
 

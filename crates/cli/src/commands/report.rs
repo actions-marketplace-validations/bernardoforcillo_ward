@@ -7,16 +7,13 @@ use ward_core::models::OutputFormat;
 use ward_core::report::format_payload;
 use ward_core::sbom::bsi_compliance_warnings;
 
-use crate::cli::ReportArgs;
+use crate::cli::{LogArgs, ReportArgs};
 use crate::commands::{apply_cdx_version, exit_with, is_signable, load_sign_key, sign_payload};
 use crate::{guide, render};
 
 /// Execute `ward report`.
-pub fn run(args: ReportArgs) -> ExitCode {
-    guide::maybe_print_first_run(false);
-    if !args.last {
-        return exit_with(2, Some("Pass --last to print the most recent scan."));
-    }
+pub fn run(args: ReportArgs, log: LogArgs) -> ExitCode {
+    guide::maybe_print_first_run(log.quiet);
     let cache = match Cache::open_default() {
         Ok(c) => c,
         Err(err) => return exit_with(2, Some(&err.to_string())),
@@ -28,11 +25,11 @@ pub fn run(args: ReportArgs) -> ExitCode {
     };
 
     let format: OutputFormat = args.format.into();
-    let sign_key = match load_sign_key(args.sign.sbom_sign_key.as_deref()) {
+    let sign_key = match load_sign_key(args.sign.sign_key.as_deref()) {
         Ok(key) => key,
         Err(msg) => return exit_with(2, Some(&msg)),
     };
-    if sign_key.is_some() && !is_signable(format) {
+    if sign_key.is_some() && !is_signable(format) && !log.quiet {
         eprintln!(
             "warn: signing applies only to --format cyclonedx or vex; {} output stays unsigned.",
             format.as_str()
@@ -43,7 +40,7 @@ pub fn run(args: ReportArgs) -> ExitCode {
     } else {
         match format_payload(&result, format) {
             Ok(payload) => {
-                let payload = match apply_cdx_version(payload, format, args.sign.cdx_version)
+                let payload = match apply_cdx_version(payload, format, args.sign.spec_version)
                     .and_then(|p| sign_payload(p, format, sign_key.as_deref()))
                 {
                     Ok(p) => p,

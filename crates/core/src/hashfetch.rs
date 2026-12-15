@@ -1,6 +1,6 @@
 //! Opt-in SHA-512 computation for registry packages (BSI TR-03183-2).
 //!
-//! Lockfiles rarely carry SHA-512, so with `--hash-download` Ward downloads the package archive
+//! Lockfiles rarely carry SHA-512, so with `--enrich hashes` Ward downloads the package archive
 //! from the public registry and hashes it. Supported: crates.io (`.crate`) and the Go module
 //! proxy (`.zip`). Each archive is downloaded once and cached forever (archives are immutable).
 //! For crates.io the lockfile's SHA-256 is cross-checked against the download; a mismatch means

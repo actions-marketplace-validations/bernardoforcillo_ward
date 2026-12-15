@@ -123,20 +123,16 @@ impl FailOn {
     }
 }
 
-/// Optional enrichment provider.
+/// Optional vulnerability enrichment provider (a scan may enable any subset).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum EnrichMode {
-    /// No external enrichment beyond OSV + CISA KEV.
-    None,
+pub enum EnrichProvider {
     /// Enrich missing CVSS scores via NVD 2.0 API.
     Nvd,
     /// Enrich CVE matches with FIRST.org EPSS exploit probability scores.
     Epss,
     /// Enrich CVE matches with ENISA EUVD identifiers and exploitation flags.
     Euvd,
-    /// Enrich CVE matches with EPSS, ENISA EUVD, and NVD 2.0.
-    All,
 }
 
 /// Organizational or individual entity (SBOM creator or component supplier, BSI TR-03183-2).

@@ -408,7 +408,7 @@ pub fn print_table(result: &ScanResult) {
     let _ = writeln!(out, "  {}\n", dim(&format!("ⓘ {DISCLAIMER}"), color));
 }
 
-/// Format the one-line completion summary for a `--workspace` monorepo scan.
+/// Format the one-line completion summary for a monorepo workspace scan.
 pub fn format_workspace_completion_banner(result: &WorkspaceScanResult) -> String {
     let total = result.summary.total_matches;
     let match_word = if total == 1 { "match" } else { "matches" };
@@ -426,7 +426,7 @@ pub fn format_workspace_completion_banner(result: &WorkspaceScanResult) -> Strin
     }
 }
 
-/// Print the one-line completion summary for a `--workspace` monorepo scan.
+/// Print the one-line completion summary for a monorepo workspace scan.
 pub fn print_workspace_completion_banner(result: &WorkspaceScanResult, to_stderr: bool) {
     let line = format_workspace_completion_banner(result);
     let is_tty = if to_stderr {

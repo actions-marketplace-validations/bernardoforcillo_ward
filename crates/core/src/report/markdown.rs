@@ -1,4 +1,4 @@
-//! Markdown report rendering for single-target and `--workspace` scans (PR/MR comments).
+//! Markdown report rendering for single-target and workspace scans (PR/MR comments).
 
 use crate::models::ScanResult;
 use crate::report::DISCLAIMER;
@@ -94,7 +94,7 @@ pub fn render_markdown(result: &ScanResult) -> String {
     out
 }
 
-/// Render a Markdown report for a `--workspace` monorepo scan (suitable for PR/MR comments).
+/// Render a Markdown report for a monorepo workspace scan (suitable for PR/MR comments).
 pub fn render_workspace_markdown(result: &WorkspaceScanResult) -> String {
     let ecosystems = if result.summary.ecosystems.is_empty() {
         "none".to_string()

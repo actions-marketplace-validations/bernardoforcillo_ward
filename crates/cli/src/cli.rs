@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use ward_core::models::{EnrichMode, FailOn, OutputFormat};
+use ward_core::models::{EnrichProvider, FailOn, OutputFormat};
 use ward_core::sbom::Profile;
 
 use crate::guide;
@@ -84,7 +84,7 @@ impl From<FailOnArg> for FailOn {
     }
 }
 
-/// CLI `--sbom-profile` compliance profile values.
+/// CLI `--profile` compliance profile values.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum ProfileArg {
     Cra,
@@ -108,26 +108,22 @@ impl From<ProfileArg> for Profile {
     }
 }
 
-/// CLI `--enrich` provider flag values.
-#[derive(Debug, Clone, Copy, ValueEnum)]
+/// CLI `--enrich` values (comma-separated or repeated): vulnerability providers plus the two
+/// data lookups that fill gaps in the SBOM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum EnrichArg {
-    None,
+    /// NVD 2.0 CVSS scores.
     Nvd,
+    /// FIRST.org EPSS exploit probability.
     Epss,
+    /// ENISA EUVD identifiers and exploitation flags.
     Euvd,
+    /// Missing component licenses from deps.dev.
+    Licenses,
+    /// SHA-512 hashes computed from crates.io / Go proxy archives (downloads packages).
+    Hashes,
+    /// Every provider above except `hashes` (which downloads packages).
     All,
-}
-
-impl From<EnrichArg> for EnrichMode {
-    fn from(value: EnrichArg) -> Self {
-        match value {
-            EnrichArg::None => Self::None,
-            EnrichArg::Nvd => Self::Nvd,
-            EnrichArg::Epss => Self::Epss,
-            EnrichArg::Euvd => Self::Euvd,
-            EnrichArg::All => Self::All,
-        }
-    }
 }
 
 /// Root CLI parser.
@@ -140,8 +136,23 @@ impl From<EnrichArg> for EnrichMode {
     arg_required_else_help = true
 )]
 pub struct Cli {
+    #[command(flatten)]
+    pub log: LogArgs,
+
     #[command(subcommand)]
     pub command: Commands,
+}
+
+/// Logging flags, accepted by every command.
+#[derive(Debug, Clone, Copy, Args)]
+pub struct LogArgs {
+    /// Suppress non-essential output.
+    #[arg(long, global = true, help_heading = "Logging")]
+    pub quiet: bool,
+
+    /// Enable verbose diagnostic messages on stderr.
+    #[arg(long, global = true, help_heading = "Logging")]
+    pub verbose: bool,
 }
 
 /// Top-level subcommands.
@@ -150,9 +161,9 @@ pub enum Commands {
     /// Generate or ingest an SBOM and match components against OSV + CISA KEV.
     Scan(Box<ScanArgs>),
     /// Check native SBOM scanner, local cache, and OSV reachability.
-    Doctor(DoctorArgs),
-    /// Download or refresh the CISA KEV catalog into the local cache.
-    Kev(KevArgs),
+    Doctor,
+    /// Refresh locally cached vulnerability data (the CISA KEV catalog).
+    Update,
     /// Re-render the most recent cached scan.
     Report(ReportArgs),
     /// Work with existing SBOM files: `lint` against compliance profiles, `verify` signatures.
@@ -169,6 +180,35 @@ pub enum SbomCommand {
     Verify(VerifyArgs),
 }
 
+/// One `--output` destination: a path, optionally prefixed with the format (`FORMAT=PATH`).
+#[derive(Debug, Clone)]
+pub struct OutputSpec {
+    /// Explicit format; `None` means "infer from the file extension".
+    pub format: Option<FormatArg>,
+    pub path: PathBuf,
+}
+
+fn parse_output_spec(raw: &str) -> Result<OutputSpec, String> {
+    if let Some((name, path)) = raw.split_once('=')
+        && let Ok(format) = <FormatArg as ValueEnum>::from_str(name, true)
+    {
+        if path.is_empty() {
+            return Err(format!("`{raw}`: missing path after `{name}=`"));
+        }
+        return Ok(OutputSpec {
+            format: Some(format),
+            path: PathBuf::from(path),
+        });
+    }
+    if raw.is_empty() {
+        return Err("empty output path".to_string());
+    }
+    Ok(OutputSpec {
+        format: None,
+        path: PathBuf::from(raw),
+    })
+}
+
 /// Arguments for `ward scan`. Flags are grouped by concern (see `--help` headings); each group is a
 /// reusable struct, so a new feature adds a flag to one group instead of growing a flat list.
 #[derive(Debug, Args)]
@@ -177,14 +217,18 @@ pub struct ScanArgs {
     #[arg(default_value = ".")]
     pub target: String,
 
-    /// Discover and scan all projects in a (multi-language) monorepo workspace.
-    #[arg(long, help_heading = "Input")]
-    pub workspace: bool,
+    /// Scan a directory as a single project even when it contains several (by default a directory
+    /// with more than one project is scanned as a monorepo workspace).
+    #[arg(long = "no-workspace", help_heading = "Input")]
+    pub no_workspace: bool,
 
     /// Apply VEX statements (OpenVEX or CycloneDX VEX; repeatable). Findings marked
     /// `not_affected` for the exact component PURL are removed and logged as warnings.
-    #[arg(long = "vex-file", help_heading = "Input")]
-    pub vex_file: Vec<PathBuf>,
+    #[arg(long, help_heading = "Input")]
+    pub vex: Vec<PathBuf>,
+
+    #[command(flatten)]
+    pub scope: ScopeArgs,
 
     #[command(flatten)]
     pub output: OutputArgs,
@@ -200,26 +244,44 @@ pub struct ScanArgs {
 
     #[command(flatten)]
     pub policy: PolicyArgs,
+}
 
-    /// Suppress non-essential output.
-    #[arg(long, help_heading = "Logging")]
-    pub quiet: bool,
+/// What part of the context takes part in the scan (like a Docker build context).
+#[derive(Debug, Args)]
+pub struct ScopeArgs {
+    /// Context directory: the root all scope rules are relative to. A relative `TARGET` is
+    /// resolved inside it, and `.` (the default) means the directory itself.
+    #[arg(long, value_name = "PATH", help_heading = "Scope")]
+    pub dir: Option<PathBuf>,
 
-    /// Enable verbose diagnostic messages on stderr.
-    #[arg(long, help_heading = "Logging")]
-    pub verbose: bool,
+    /// Scan only these projects of a monorepo, by name or root-relative path (repeatable).
+    #[arg(long, value_name = "NAME|PATH", help_heading = "Scope")]
+    pub project: Vec<String>,
+
+    /// Skip directories matching this glob (repeatable; `*`, `?`, `**`). A pattern without `/`
+    /// matches at any depth, one with `/` is anchored at the root. A `.wardignore` file at the
+    /// root adds one pattern per line.
+    #[arg(long, value_name = "GLOB", help_heading = "Scope")]
+    pub exclude: Vec<String>,
 }
 
 /// Where and how results are written.
 #[derive(Debug, Args)]
 pub struct OutputArgs {
-    /// Output format (defaults to `table`, or inferred from `--output` file extension).
+    /// Format printed to stdout (default `table`; nothing is printed when only `--output` is given).
     #[arg(long, value_enum, help_heading = "Output")]
     pub format: Option<FormatArg>,
 
-    /// Write formatted output to PATH (infers format from extension when `--format` is omitted).
-    #[arg(long, help_heading = "Output")]
-    pub output: Option<PathBuf>,
+    /// Write a file; repeatable, so one scan can produce an SBOM, a VEX and a SARIF report.
+    /// `PATH` infers the format from its extension, `FORMAT=PATH` sets it explicitly.
+    #[arg(
+        short = 'o',
+        long = "output",
+        value_name = "[FORMAT=]PATH",
+        value_parser = parse_output_spec,
+        help_heading = "Output"
+    )]
+    pub outputs: Vec<OutputSpec>,
 
     /// Write an evidence bundle to DIR: SBOM (CycloneDX and SPDX 3.0.1), VEX (CycloneDX and CSAF)
     /// and a `manifest.json` with the SHA-256 of each file. CycloneDX files are signed when a key is set.
@@ -232,49 +294,73 @@ pub struct OutputArgs {
 pub struct SignArgs {
     /// Sign CycloneDX/VEX output with this Ed25519 PKCS#8 PEM private key (JSF signature).
     /// Alternatively set `WARD_SBOM_SIGN_KEY` to the PEM contents.
-    #[arg(long = "sbom-sign-key", help_heading = "Signing")]
-    pub sbom_sign_key: Option<PathBuf>,
+    #[arg(long = "sign-key", help_heading = "Signing")]
+    pub sign_key: Option<PathBuf>,
 
-    /// CycloneDX `specVersion` for `--format cyclonedx` and `vex` (default 1.6).
-    #[arg(long = "cdx-version", value_enum, default_value_t = CdxVersionArg::V16, help_heading = "Signing")]
-    pub cdx_version: CdxVersionArg,
+    /// CycloneDX `specVersion` for `cyclonedx` and `vex` output (default 1.6).
+    #[arg(long = "spec-version", value_enum, default_value_t = CdxVersionArg::V16, help_heading = "Signing")]
+    pub spec_version: CdxVersionArg,
 }
 
 /// SBOM authorship and supplier metadata (BSI TR-03183-2); each also reads a `WARD_SBOM_*` variable.
 #[derive(Debug, Args)]
 pub struct MetadataArgs {
     /// SBOM creator/author name (or `WARD_SBOM_AUTHOR`).
-    #[arg(long = "sbom-author", help_heading = "SBOM metadata")]
-    pub sbom_author: Option<String>,
+    #[arg(long, help_heading = "SBOM metadata")]
+    pub author: Option<String>,
 
     /// SBOM creator/author contact email (or `WARD_SBOM_AUTHOR_EMAIL`).
-    #[arg(long = "sbom-author-email", help_heading = "SBOM metadata")]
-    pub sbom_author_email: Option<String>,
+    #[arg(long = "author-email", help_heading = "SBOM metadata")]
+    pub author_email: Option<String>,
 
     /// Product supplier/manufacturer name (or `WARD_SBOM_SUPPLIER`).
-    #[arg(long = "sbom-supplier", help_heading = "SBOM metadata")]
-    pub sbom_supplier: Option<String>,
+    #[arg(long, help_heading = "SBOM metadata")]
+    pub supplier: Option<String>,
 
     /// Product supplier contact URL (or `WARD_SBOM_SUPPLIER_URL`).
-    #[arg(long = "sbom-supplier-url", help_heading = "SBOM metadata")]
-    pub sbom_supplier_url: Option<String>,
+    #[arg(long = "supplier-url", help_heading = "SBOM metadata")]
+    pub supplier_url: Option<String>,
 }
 
 /// Optional network enrichment of the scan data.
 #[derive(Debug, Args)]
 pub struct EnrichmentArgs {
-    /// Optional vulnerability enrichment provider (`nvd`, `epss`, `euvd`, or `all`).
-    #[arg(long, value_enum, default_value_t = EnrichArg::None, help_heading = "Enrichment")]
-    pub enrich: EnrichArg,
+    /// Extra data to fetch, comma-separated or repeated: `nvd`, `epss`, `euvd`, `licenses`,
+    /// `hashes`, or `all` (everything except `hashes`, which downloads packages). Size cap for
+    /// `hashes`: `WARD_HASH_MAX_BYTES` (default 64 MiB).
+    #[arg(long, value_enum, value_delimiter = ',', help_heading = "Enrichment")]
+    pub enrich: Vec<EnrichArg>,
+}
 
-    /// Download crates.io and Go-proxy archives to compute the SHA-512 hashes BSI TR-03183-2
-    /// requires (cached; size cap `WARD_HASH_MAX_BYTES`, default 64 MiB).
-    #[arg(long = "hash-download", help_heading = "Enrichment")]
-    pub hash_download: bool,
+impl EnrichmentArgs {
+    fn has(&self, wanted: EnrichArg) -> bool {
+        self.enrich
+            .iter()
+            .any(|e| *e == wanted || *e == EnrichArg::All && wanted != EnrichArg::Hashes)
+    }
 
-    /// Look up missing component licenses on deps.dev (cached for 14 days).
-    #[arg(long = "license-lookup", help_heading = "Enrichment")]
-    pub license_lookup: bool,
+    /// Vulnerability providers selected by `--enrich`.
+    pub fn providers(&self) -> Vec<EnrichProvider> {
+        [
+            (EnrichArg::Nvd, EnrichProvider::Nvd),
+            (EnrichArg::Epss, EnrichProvider::Epss),
+            (EnrichArg::Euvd, EnrichProvider::Euvd),
+        ]
+        .into_iter()
+        .filter(|(arg, _)| self.has(*arg))
+        .map(|(_, provider)| provider)
+        .collect()
+    }
+
+    /// Whether missing licenses should be looked up on deps.dev.
+    pub fn licenses(&self) -> bool {
+        self.has(EnrichArg::Licenses)
+    }
+
+    /// Whether SHA-512 hashes should be computed from registry archives.
+    pub fn hashes(&self) -> bool {
+        self.has(EnrichArg::Hashes)
+    }
 }
 
 /// What makes the run fail (exit code) or warn.
@@ -286,6 +372,7 @@ pub struct PolicyArgs {
 
     /// Exit 1 when a component's license is denied (comma-separated SPDX ids, case-insensitive;
     /// a trailing `*` is a prefix, e.g. `GPL-*,AGPL-*`). `OR` alternatives need all to be denied.
+    /// Pair with `--enrich licenses` to cover components without license data.
     #[arg(long = "license-deny", value_delimiter = ',', help_heading = "Policy")]
     pub license_deny: Vec<String>,
 
@@ -295,29 +382,13 @@ pub struct PolicyArgs {
 
     /// Check the SBOM against a compliance profile (repeatable; warnings only).
     /// Without it, only the legacy BSI license/supplier warnings are shown.
-    #[arg(long = "sbom-profile", value_enum, help_heading = "Policy")]
-    pub sbom_profile: Vec<ProfileArg>,
-}
-
-/// Arguments for `ward doctor`.
-#[derive(Debug, Args)]
-pub struct DoctorArgs {}
-
-/// Arguments for `ward kev`.
-#[derive(Debug, Args)]
-pub struct KevArgs {
-    /// Action to perform (only 'refresh' is supported).
-    #[arg(default_value = "refresh")]
-    pub action: String,
+    #[arg(long, value_enum, help_heading = "Policy")]
+    pub profile: Vec<ProfileArg>,
 }
 
 /// Arguments for `ward report`.
 #[derive(Debug, Args)]
 pub struct ReportArgs {
-    /// Re-render the most recent local scan.
-    #[arg(long)]
-    pub last: bool,
-
     /// Output format.
     #[arg(long, value_enum, default_value_t = FormatArg::Table)]
     pub format: FormatArg,
@@ -333,8 +404,8 @@ pub struct LintArgs {
     pub file: PathBuf,
 
     /// Profile to evaluate (repeatable; default: all profiles).
-    #[arg(long = "sbom-profile", value_enum)]
-    pub sbom_profile: Vec<ProfileArg>,
+    #[arg(long, value_enum)]
+    pub profile: Vec<ProfileArg>,
 
     /// Exit 1 when any evaluated check fails.
     #[arg(long)]

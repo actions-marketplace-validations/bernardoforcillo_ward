@@ -1,6 +1,6 @@
 //! License lookup (deps.dev) and deny-list evaluation.
 //!
-//! Lockfiles often omit licenses (npm v1, Go, Cargo.lock, pip). With `--license-lookup`, Ward asks
+//! Lockfiles often omit licenses (npm v1, Go, Cargo.lock, pip). With `--enrich licenses`, Ward asks
 //! the public deps.dev API for components that declare none and records the answer, so BSI/CISA
 //! license checks and `--license-deny` see more of the tree. deps.dev answers `non-standard` for
 //! licenses it cannot map to SPDX; those are treated as unknown, never as a violation.

@@ -20,10 +20,10 @@ pub fn run(args: LintArgs) -> ExitCode {
         );
     };
     let document = parse_cyclonedx(&payload);
-    let profiles: Vec<Profile> = if args.sbom_profile.is_empty() {
+    let profiles: Vec<Profile> = if args.profile.is_empty() {
         Profile::ALL.to_vec()
     } else {
-        args.sbom_profile.iter().map(|p| (*p).into()).collect()
+        args.profile.iter().map(|p| (*p).into()).collect()
     };
 
     let mut failed = false;

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::{FailOn, SbomDocument, SbomMetadata, SbomTool, ScanResult};
 
-pub use discover::{detect_ecosystems, discover_workspace};
+pub use discover::{detect_ecosystems, discover_workspace, discover_workspace_scoped};
 pub use runner::run_workspace_scan;
 
 /// A single project or package discovered inside a monorepo workspace.
@@ -57,10 +57,10 @@ pub struct WorkspaceSummary {
     pub total_unverified: usize,
 }
 
-/// Aggregated result of a `--workspace` monorepo scan.
+/// Aggregated result of a monorepo workspace scan.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkspaceScanResult {
-    /// Workspace root target passed to `ward scan --workspace`.
+    /// Workspace root target passed to `ward scan`.
     pub root: String,
     /// Timestamp when the workspace scan completed.
     pub scanned_at: DateTime<Utc>,

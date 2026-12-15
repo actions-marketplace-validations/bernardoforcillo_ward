@@ -12,10 +12,10 @@ use crate::cli::{Cli, Commands, SbomCommand};
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
-        Commands::Scan(args) => commands::scan::run(*args),
-        Commands::Doctor(args) => commands::doctor::run(args),
-        Commands::Kev(args) => commands::kev::run(args),
-        Commands::Report(args) => commands::report::run(args),
+        Commands::Scan(args) => commands::scan::run(*args, cli.log),
+        Commands::Doctor => commands::doctor::run(),
+        Commands::Update => commands::update::run(cli.log),
+        Commands::Report(args) => commands::report::run(args, cli.log),
         Commands::Sbom(SbomCommand::Verify(args)) => commands::verify::run(args),
         Commands::Sbom(SbomCommand::Lint(args)) => commands::lint::run(args),
     }

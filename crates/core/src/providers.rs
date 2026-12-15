@@ -47,6 +47,7 @@ pub trait MatchEnricher {
 #[derive(Default)]
 pub struct NativeSbomProvider {
     scanner: NativeSbomScanner,
+    excluded_dirs: std::collections::HashSet<std::path::PathBuf>,
 }
 
 impl NativeSbomProvider {
@@ -54,12 +55,25 @@ impl NativeSbomProvider {
     pub fn new() -> Self {
         Self {
             scanner: NativeSbomScanner::with_default_parsers(),
+            excluded_dirs: std::collections::HashSet::new(),
         }
+    }
+
+    /// Skip these directories when scanning a directory target (see [`crate::scope::Scope`]).
+    pub fn with_excluded_dirs(
+        mut self,
+        dirs: std::collections::HashSet<std::path::PathBuf>,
+    ) -> Self {
+        self.excluded_dirs = dirs;
+        self
     }
 
     /// Wrap a custom [`NativeSbomScanner`].
     pub fn with_scanner(scanner: NativeSbomScanner) -> Self {
-        Self { scanner }
+        Self {
+            scanner,
+            excluded_dirs: std::collections::HashSet::new(),
+        }
     }
 }
 
@@ -70,7 +84,7 @@ impl SbomProvider for NativeSbomProvider {
             return Ok(parse_cyclonedx(&payload));
         }
         if path.exists() {
-            return self.scanner.scan_path(&path);
+            return self.scanner.scan_path_excluding(&path, &self.excluded_dirs);
         }
         if parse_image_reference(target).is_some() {
             return self.scanner.scan_remote_image(target);

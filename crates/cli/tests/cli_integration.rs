@@ -19,7 +19,7 @@ fn help_lists_scan_and_subcommands() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("scan"));
     assert!(stdout.contains("doctor"));
-    assert!(stdout.contains("kev"));
+    assert!(stdout.contains("update"));
     assert!(stdout.contains("report"));
 }
 
@@ -99,10 +99,10 @@ fn scan_with_seeded_kev_match_triggers_fail_on_and_report_last() {
     let spdx: Value = serde_json::from_slice(&spdx_out.stdout).expect("valid SPDX JSON");
     assert_eq!(spdx["spdxVersion"], "SPDX-2.3");
 
-    // `ward report --last --format json` replays the saved scan.
+    // `ward report --format json` replays the saved scan.
     let report_out = Command::new(ward_bin())
         .env("WARD_HOME", dir.path())
-        .args(["report", "--last", "--format", "json"])
+        .args(["report", "--format", "json"])
         .output()
         .expect("run report");
     assert_eq!(report_out.status.code(), Some(0));
@@ -111,7 +111,7 @@ fn scan_with_seeded_kev_match_triggers_fail_on_and_report_last() {
 }
 
 #[test]
-fn report_without_last_and_invalid_kev_action_exit_2() {
+fn report_without_cached_scan_and_unknown_update_argument_exit_2() {
     let dir = tempdir().expect("tempdir");
 
     let rep = Command::new(ward_bin())
@@ -121,12 +121,12 @@ fn report_without_last_and_invalid_kev_action_exit_2() {
         .expect("run report");
     assert_eq!(rep.status.code(), Some(2));
 
-    let kev = Command::new(ward_bin())
+    let update = Command::new(ward_bin())
         .env("WARD_HOME", dir.path())
-        .args(["kev", "bogus"])
+        .args(["update", "bogus"])
         .output()
-        .expect("run kev bogus");
-    assert_eq!(kev.status.code(), Some(2));
+        .expect("run update bogus");
+    assert_eq!(update.status.code(), Some(2));
 }
 
 #[test]
@@ -208,7 +208,6 @@ fn scan_workspace_multilanguage_monorepo_json_and_spdx() {
         .args([
             "scan",
             mono.to_str().expect("mono"),
-            "--workspace",
             "--format",
             "json",
             "--quiet",
@@ -225,7 +224,6 @@ fn scan_workspace_multilanguage_monorepo_json_and_spdx() {
         .args([
             "scan",
             mono.to_str().expect("mono"),
-            "--workspace",
             "--format",
             "spdx",
             "--quiet",
@@ -328,16 +326,14 @@ fn scan_sarif_markdown_and_output_extension_inference() {
         .expect("run unknown ext");
     assert_eq!(bad_ext.status.code(), Some(2));
 
-    // 4. Explicit --format table with --output exits 2 (no silent JSON fallback)
+    // 4. Explicit `table=FILE` exits 2 (a table cannot be written to a file)
     let bad_table = Command::new(ward_bin())
         .env("WARD_HOME", dir.path())
         .args([
             "scan",
             proj.to_str().expect("proj"),
-            "--format",
-            "table",
             "--output",
-            dir.path().join("out.json").to_str().expect("json"),
+            &format!("table={}", dir.path().join("out.json").display()),
         ])
         .output()
         .expect("run table + output");
@@ -455,7 +451,7 @@ fn lint_sbom_scores_profiles_and_strict_fails_on_gaps() {
     assert!(stdout.contains("no SHA-512 hash"), "{stdout}");
 
     let strict = Command::new(ward_bin())
-        .args(["sbom", "lint", "--strict", "--sbom-profile", "bsi"])
+        .args(["sbom", "lint", "--strict", "--profile", "bsi"])
         .arg(&path)
         .output()
         .expect("run lint-sbom --strict");
@@ -511,7 +507,10 @@ fn license_deny_uses_looked_up_licenses_and_respects_or_alternatives() {
     };
 
     let copyleft = write_sbom("a.cdx.json", "copyleft");
-    let denied = run(&copyleft, &["--license-lookup", "--license-deny", "agpl-*"]);
+    let denied = run(
+        &copyleft,
+        &["--enrich", "licenses", "--license-deny", "agpl-*"],
+    );
     assert_eq!(denied.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&denied.stderr).contains("license denied"));
 
@@ -525,8 +524,199 @@ fn license_deny_uses_looked_up_licenses_and_respects_or_alternatives() {
     // One permissive OR alternative keeps the dual-licensed component allowed.
     let dual = write_sbom("b.cdx.json", "dual");
     assert!(
-        run(&dual, &["--license-lookup", "--license-deny", "agpl-*"])
+        run(&dual, &["--enrich", "licenses", "--license-deny", "agpl-*"])
             .status
             .success()
     );
+}
+
+#[test]
+fn one_scan_writes_several_outputs_and_stdout_stays_empty() {
+    let dir = tempdir().expect("tempdir");
+    let proj = dir.path().join("proj");
+    fs::create_dir_all(&proj).expect("proj");
+    fs::write(proj.join("requirements.txt"), "flask==3.0.0\n").expect("write requirements");
+    let cache = Cache::open(dir.path().join("cache.db")).expect("cache");
+    cache
+        .save_kev_catalog(&json!({ "vulnerabilities": [] }))
+        .expect("seed kev");
+    cache
+        .save_osv("pkg:pypi/flask@3.0.0", &[])
+        .expect("seed flask");
+    drop(cache);
+
+    let sbom = dir.path().join("sbom.cdx.json");
+    let vex = dir.path().join("out/vex.json");
+    let out = Command::new(ward_bin())
+        .env("WARD_HOME", dir.path())
+        .args([
+            "scan",
+            proj.to_str().expect("proj"),
+            "--fail-on",
+            "none",
+            "--quiet",
+            "-o",
+            &format!("cyclonedx={}", sbom.display()),
+            "-o",
+            &format!("vex={}", vex.display()),
+            "-o",
+            dir.path().join("report.sarif").to_str().expect("sarif"),
+        ])
+        .output()
+        .expect("run multi-output");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.stdout.is_empty(),
+        "files requested, so stdout stays empty"
+    );
+    let cdx: Value = serde_json::from_str(&fs::read_to_string(&sbom).expect("sbom")).expect("json");
+    assert_eq!(cdx["bomFormat"], "CycloneDX");
+    let vex: Value = serde_json::from_str(&fs::read_to_string(&vex).expect("vex")).expect("json");
+    assert_eq!(vex["bomFormat"], "CycloneDX");
+    assert!(dir.path().join("report.sarif").is_file());
+}
+
+#[test]
+fn enrich_accepts_a_comma_separated_list_and_rejects_unknown_values() {
+    let help = Command::new(ward_bin())
+        .args(["scan", "--help"])
+        .output()
+        .expect("help");
+    let text = String::from_utf8_lossy(&help.stdout);
+    assert!(text.contains("licenses") && text.contains("hashes"));
+    let bad = Command::new(ward_bin())
+        .args(["scan", ".", "--enrich", "nvd,bogus"])
+        .output()
+        .expect("bad enrich");
+    assert_eq!(bad.status.code(), Some(2));
+}
+
+/// Monorepo with `backend` (flask), `frontend` (react) and `fixtures/sample` (left-pad), all seeded.
+fn scope_fixture(dir: &std::path::Path) -> std::path::PathBuf {
+    let root = dir.join("ctx");
+    for d in ["backend", "frontend", "fixtures/sample"] {
+        fs::create_dir_all(root.join(d)).expect("mkdir");
+    }
+    fs::write(root.join("backend/requirements.txt"), "flask==3.0.0\n").expect("backend");
+    fs::write(
+        root.join("fixtures/sample/requirements.txt"),
+        "requests==2.31.0\n",
+    )
+    .expect("fixtures");
+    fs::write(
+        root.join("frontend/package-lock.json"),
+        json!({
+            "lockfileVersion": 3,
+            "packages": {
+                "": { "name": "frontend", "version": "1.0.0" },
+                "node_modules/react": { "version": "18.2.0" }
+            }
+        })
+        .to_string(),
+    )
+    .expect("frontend");
+    let cache = Cache::open(dir.join("cache.db")).expect("open cache");
+    cache
+        .save_kev_catalog(&json!({ "vulnerabilities": [] }))
+        .expect("seed kev");
+    for purl in [
+        "pkg:pypi/flask@3.0.0",
+        "pkg:pypi/requests@2.31.0",
+        "pkg:npm/react@18.2.0",
+    ] {
+        cache.save_osv(purl, &[]).expect("seed osv");
+    }
+    root
+}
+
+fn scan_names(home: &std::path::Path, args: &[&str]) -> (Option<i32>, String, String) {
+    let out = Command::new(ward_bin())
+        .env("WARD_HOME", home)
+        .arg("scan")
+        .args(args)
+        .args(["--format", "json", "--fail-on", "none", "--quiet"])
+        .output()
+        .expect("run scan");
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+fn project_count(stdout: &str) -> u64 {
+    let v: Value = serde_json::from_str(stdout).expect("workspace json");
+    v["summary"]["project_count"].as_u64().expect("count")
+}
+
+#[test]
+fn scope_excludes_selects_projects_and_reads_wardignore() {
+    let dir = tempdir().expect("tempdir");
+    let root = scope_fixture(dir.path());
+    let ctx = root.to_str().expect("ctx");
+
+    // Everything: three projects.
+    let (code, out, _) = scan_names(dir.path(), &[ctx]);
+    assert_eq!(code, Some(0));
+    assert_eq!(project_count(&out), 3);
+
+    // --exclude drops a directory (bare name matches at any depth).
+    let (_, out, _) = scan_names(dir.path(), &[ctx, "--exclude", "fixtures"]);
+    assert_eq!(project_count(&out), 2);
+
+    // .wardignore does the same without a flag.
+    fs::write(root.join(".wardignore"), "# test data\nfixtures\n").expect("ignore");
+    let (_, out, _) = scan_names(dir.path(), &[ctx]);
+    assert_eq!(project_count(&out), 2);
+    fs::remove_file(root.join(".wardignore")).expect("rm");
+
+    // --project selects by name or path; several selections stay a workspace.
+    let (_, out, _) = scan_names(
+        dir.path(),
+        &[ctx, "--project", "backend", "--project", "frontend"],
+    );
+    assert_eq!(project_count(&out), 2);
+
+    // A single selection becomes a plain single-project scan.
+    let (code, out, _) = scan_names(dir.path(), &[ctx, "--project", "frontend"]);
+    assert_eq!(code, Some(0));
+    let single: Value = serde_json::from_str(&out).expect("single json");
+    assert!(
+        single.get("summary").is_none(),
+        "single scan, not a workspace"
+    );
+    assert_eq!(single["sbom"]["components"][0]["name"], "react");
+
+    // An unknown project is an error that lists what exists.
+    let (code, _, err) = scan_names(dir.path(), &[ctx, "--project", "nope"]);
+    assert_eq!(code, Some(2));
+    assert!(err.contains("backend") && err.contains("frontend"), "{err}");
+
+    // --dir is the context root; TARGET is resolved inside it.
+    let (code, out, _) = scan_names(dir.path(), &["--dir", ctx, "--exclude", "fixtures"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(project_count(&out), 2);
+    let (_, out, _) = scan_names(dir.path(), &["--dir", ctx, "backend"]);
+    let single: Value = serde_json::from_str(&out).expect("json");
+    assert_eq!(single["sbom"]["components"][0]["name"], "flask");
+
+    // --exclude also applies to a single-project scan (--no-workspace walks the whole tree).
+    let (_, all, _) = scan_names(dir.path(), &[ctx, "--no-workspace"]);
+    let (_, kept, _) = scan_names(
+        dir.path(),
+        &[ctx, "--no-workspace", "--exclude", "fixtures"],
+    );
+    let n = |s: &str| {
+        serde_json::from_str::<Value>(s).expect("json")["sbom"]["components"]
+            .as_array()
+            .expect("components")
+            .len()
+    };
+    assert_eq!(n(&all), 3);
+    assert_eq!(n(&kept), 2);
 }

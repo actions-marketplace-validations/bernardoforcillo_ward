@@ -11,9 +11,17 @@ inputs:
     required: false
     default: "."
   workspace:
-    description: "Discover and scan all projects in a (multi-language) monorepo without double-counting."
+    description: "Monorepo handling: a directory with several projects is scanned as one workspace (auto, default). Set to false to scan it as a single project."
     required: false
-    default: "false"
+    default: "auto"
+  exclude:
+    description: "Comma-separated globs of directories to skip (a .wardignore file at the target root is also read)."
+    required: false
+    default: ""
+  project:
+    description: "Comma-separated monorepo projects to scan, by name or path (default: all)."
+    required: false
+    default: ""
   format:
     description: "Output format: table, json, cyclonedx, spdx, spdx3, vex, openvex, csaf-vex, sarif, or markdown."
     required: false
@@ -51,7 +59,7 @@ inputs:
     required: false
     default: "false"
   enrich:
-    description: "Optional enrichment provider: none, nvd, epss, euvd, or all."
+    description: "Optional comma-separated enrichment: nvd, epss, euvd, licenses, hashes, or all (everything but hashes). Also see license-lookup and hash-download."
     required: false
     default: "none"
   sbom-sign-key:
@@ -74,6 +82,8 @@ runs:
   env:
     INPUT_TARGET: ${{ inputs.target }}
     INPUT_WORKSPACE: ${{ inputs.workspace }}
+    INPUT_EXCLUDE: ${{ inputs.exclude }}
+    INPUT_PROJECT: ${{ inputs.project }}
     INPUT_FORMAT: ${{ inputs.format }}
     INPUT_OUTPUT: ${{ inputs.output }}
     INPUT_FAIL_ON: ${{ inputs.fail-on }}

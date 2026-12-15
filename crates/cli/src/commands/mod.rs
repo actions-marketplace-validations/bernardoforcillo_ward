@@ -1,10 +1,10 @@
 //! Subcommand handlers and shared CLI helpers.
 
 pub mod doctor;
-pub mod kev;
 pub mod lint;
 pub mod report;
 pub mod scan;
+pub mod update;
 pub mod verify;
 
 use std::process::ExitCode;
@@ -20,7 +20,7 @@ pub fn exit_with(code: u8, message: Option<&str>) -> ExitCode {
 /// Environment variable holding an Ed25519 PKCS#8 PEM private key (contents, not a path).
 pub const SIGN_KEY_ENV: &str = "WARD_SBOM_SIGN_KEY";
 
-/// Load the optional SBOM signing key from `--sbom-sign-key <PATH>` or `WARD_SBOM_SIGN_KEY`.
+/// Load the optional SBOM signing key from `--sign-key <PATH>` or `WARD_SBOM_SIGN_KEY`.
 pub fn load_sign_key(path: Option<&std::path::Path>) -> Result<Option<String>, String> {
     if let Some(path) = path {
         return std::fs::read_to_string(path)

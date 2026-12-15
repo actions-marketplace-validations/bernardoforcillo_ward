@@ -192,7 +192,7 @@ pub fn run_check(check: Check, document: &SbomDocument) -> Option<String> {
                 .to_string()
         }),
         Check::DocumentSignature => (!document.raw.contains_key("signature")).then(|| {
-            "SBOM is not digitally signed (use --sbom-sign-key, or sign the file externally, \
+            "SBOM is not digitally signed (use --sign-key, or sign the file externally, \
              e.g. with cosign)."
                 .to_string()
         }),
@@ -204,7 +204,7 @@ pub fn run_check(check: Check, document: &SbomDocument) -> Option<String> {
             .metadata
             .author
             .is_none()
-            .then(|| "SBOM author is not set (use --sbom-author).".to_string()),
+            .then(|| "SBOM author is not set (use --author).".to_string()),
         Check::DocumentTimestamp => document
             .metadata
             .timestamp
@@ -239,7 +239,7 @@ impl Profile {
         Profile::Acn,
     ];
 
-    /// Short identifier matching the `--sbom-profile` value.
+    /// Short identifier matching the `--profile` value.
     pub fn key(self) -> &'static str {
         match self {
             Self::Cra => "cra",

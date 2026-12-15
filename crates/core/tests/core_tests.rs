@@ -406,7 +406,6 @@ fn scan_pipeline_supports_custom_providers_and_enrichers() {
 #[test]
 fn workspace_discovers_and_scans_multilanguage_monorepo_without_double_counting() {
     use ward_core::ScanOptions;
-    use ward_core::models::EnrichMode;
     use ward_core::workspace::{discover_workspace, run_workspace_scan};
 
     let dir = tempdir().expect("tempdir");
@@ -500,11 +499,12 @@ fn workspace_discovers_and_scans_multilanguage_monorepo_without_double_counting(
 
     let opts = ScanOptions {
         target: root.to_string_lossy().to_string(),
-        enrich: EnrichMode::None,
+        enrich: Vec::new(),
         sbom_author: None,
         sbom_supplier: None,
         hash_download: false,
         license_lookup: false,
+        scope: Default::default(),
     };
     let ws = run_workspace_scan(&opts, &cache).expect("workspace scan");
 

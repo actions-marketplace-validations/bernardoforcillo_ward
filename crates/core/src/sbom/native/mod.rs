@@ -467,7 +467,7 @@ impl NativeSbomScanner {
     }
 
     /// Scan a path while skipping any subdirectories listed in `excluded_dirs`
-    /// (used in `--workspace` mode so parent directories do not double-count child projects).
+    /// (used in workspace mode so parent directories do not double-count child projects).
     pub fn scan_path_excluding(
         &self,
         root: &Path,

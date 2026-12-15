@@ -8,14 +8,14 @@ use chrono::Utc;
 use crate::ScanOptions;
 use crate::cache::Cache;
 use crate::error::Result;
-use crate::models::{EnrichMode, SbomDocument};
+use crate::models::{EnrichProvider, SbomDocument};
 use crate::paths::expand_tilde;
 use crate::pipeline::{ScanPipeline, partition_components};
 use crate::providers::{
     CisaKevProvider, EpssEnricher, EuvdEnricher, NvdEnricher, OsvAdvisoryProvider, SbomProvider,
 };
 use crate::sbom::NativeSbomScanner;
-use crate::workspace::discover::discover_workspace;
+use crate::workspace::discover::discover_workspace_scoped;
 use crate::workspace::{ProjectScanResult, WorkspaceScanResult, WorkspaceSummary};
 use crate::{http, osv};
 
@@ -33,7 +33,8 @@ impl SbomProvider for PrecomputedSbomProvider {
 /// Discover and scan all projects in a (multi-language) monorepo workspace.
 pub fn run_workspace_scan(opts: &ScanOptions, cache: &Cache) -> Result<WorkspaceScanResult> {
     let root = expand_tilde(&opts.target);
-    let discovered = discover_workspace(&root)?;
+    let discovered = discover_workspace_scoped(&root, &opts.scope)?;
+    let scope_excluded = opts.scope.excluded_dirs(&root);
 
     let all_project_dirs: Vec<PathBuf> = discovered.iter().map(|p| p.path.clone()).collect();
     let advisory_provider = OsvAdvisoryProvider::new(cache);
@@ -51,6 +52,7 @@ pub fn run_workspace_scan(opts: &ScanOptions, cache: &Cache) -> Result<Workspace
                 .iter()
                 .filter(|other| *other != &project.path && other.starts_with(&project.path))
                 .cloned()
+                .chain(scope_excluded.iter().cloned())
                 .collect()
         })
         .collect();
@@ -85,22 +87,17 @@ pub fn run_workspace_scan(opts: &ScanOptions, cache: &Cache) -> Result<Workspace
         let sbom_provider = PrecomputedSbomProvider { document };
 
         let mut pipeline = ScanPipeline::new(&sbom_provider, &advisory_provider, &kev_provider);
-        match opts.enrich {
-            EnrichMode::None => {}
-            EnrichMode::Nvd => {
-                pipeline = pipeline.with_enricher(&nvd_enricher);
-            }
-            EnrichMode::Epss => {
-                pipeline = pipeline.with_enricher(&epss_enricher);
-            }
-            EnrichMode::Euvd => {
-                pipeline = pipeline.with_enricher(&euvd_enricher);
-            }
-            EnrichMode::All => {
-                pipeline = pipeline
-                    .with_enricher(&epss_enricher)
-                    .with_enricher(&euvd_enricher)
-                    .with_enricher(&nvd_enricher);
+        for provider in [
+            EnrichProvider::Epss,
+            EnrichProvider::Euvd,
+            EnrichProvider::Nvd,
+        ] {
+            if opts.enrich.contains(&provider) {
+                pipeline = match provider {
+                    EnrichProvider::Epss => pipeline.with_enricher(&epss_enricher),
+                    EnrichProvider::Euvd => pipeline.with_enricher(&euvd_enricher),
+                    EnrichProvider::Nvd => pipeline.with_enricher(&nvd_enricher),
+                };
             }
         }
 

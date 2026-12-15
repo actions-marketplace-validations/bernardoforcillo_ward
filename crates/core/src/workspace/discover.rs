@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::error::{Result, WardError};
+use crate::scope::Scope;
 use crate::workspace::WorkspaceProject;
 
 const IGNORED_DIRS: [&str; 10] = [
@@ -393,6 +394,12 @@ fn project_name(root: &Path, dir: &Path, rel: &str) -> String {
 
 /// Discover all projects in a (potentially multi-language) monorepo rooted at `root`.
 pub fn discover_workspace(root: &Path) -> Result<Vec<WorkspaceProject>> {
+    discover_workspace_scoped(root, &Scope::default())
+}
+
+/// Like [`discover_workspace`], honoring the scope's exclusions and project selection.
+/// A selection that matches nothing is an error listing the available projects.
+pub fn discover_workspace_scoped(root: &Path, scope: &Scope) -> Result<Vec<WorkspaceProject>> {
     if !root.exists() {
         return Err(WardError::Config(format!(
             "Workspace path does not exist: {}",
@@ -418,9 +425,10 @@ pub fn discover_workspace(root: &Path) -> Result<Vec<WorkspaceProject>> {
         candidates.push(root.to_path_buf());
     }
 
+    let excluded = scope.excluded_dirs(root);
     let mut by_rel: BTreeMap<String, WorkspaceProject> = BTreeMap::new();
     for dir in candidates {
-        if !dir.is_dir() {
+        if !dir.is_dir() || dir.ancestors().any(|a| excluded.contains(a)) {
             continue;
         }
         let rel = relative_label(root, &dir);
@@ -449,6 +457,18 @@ pub fn discover_workspace(root: &Path) -> Result<Vec<WorkspaceProject>> {
             .cmp(&a_root)
             .then_with(|| a.relative_path.cmp(&b.relative_path))
     });
+
+    if !scope.projects.is_empty() {
+        let available: Vec<String> = projects.iter().map(|p| p.relative_path.clone()).collect();
+        projects.retain(|p| scope.selects(&p.name, &p.relative_path));
+        if projects.is_empty() {
+            return Err(WardError::Config(format!(
+                "No project matches --project {}. Available: {}",
+                scope.projects.join(", "),
+                available.join(", ")
+            )));
+        }
+    }
 
     Ok(projects)
 }
