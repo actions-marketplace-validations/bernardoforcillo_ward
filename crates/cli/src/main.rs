@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
-use crate::cli::{Cli, Commands};
+use crate::cli::{Cli, Commands, SbomCommand};
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
@@ -16,7 +16,7 @@ fn main() -> ExitCode {
         Commands::Doctor(args) => commands::doctor::run(args),
         Commands::Kev(args) => commands::kev::run(args),
         Commands::Report(args) => commands::report::run(args),
-        Commands::VerifySbom(args) => commands::verify::run(args),
-        Commands::LintSbom(args) => commands::lint::run(args),
+        Commands::Sbom(SbomCommand::Verify(args)) => commands::verify::run(args),
+        Commands::Sbom(SbomCommand::Lint(args)) => commands::lint::run(args),
     }
 }

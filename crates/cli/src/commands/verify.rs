@@ -1,4 +1,4 @@
-//! Handler for `ward verify-sbom`.
+//! Handler for `ward sbom verify`.
 
 use std::process::ExitCode;
 
@@ -7,7 +7,7 @@ use ward_core::sbom::signature::verify_cyclonedx_payload;
 use crate::cli::VerifyArgs;
 use crate::commands::exit_with;
 
-/// Execute `ward verify-sbom`.
+/// Execute `ward sbom verify`.
 pub fn run(args: VerifyArgs) -> ExitCode {
     let payload = match std::fs::read_to_string(&args.file) {
         Ok(p) => p,

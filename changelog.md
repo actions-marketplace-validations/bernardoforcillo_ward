@@ -4,6 +4,12 @@ All notable changes to this project will be documented here.
 
 ## Unreleased
 
+### Changed
+- **CLI layout.** The SBOM-file commands moved under one group: `ward sbom lint FILE` and
+  `ward sbom verify FILE`, replacing `ward lint-sbom` and `ward verify-sbom` (no aliases kept).
+  `ward scan --help` now groups its flags (Input, Output, Signing, SBOM
+  metadata, Enrichment, Policy, Logging); no flag was renamed or removed.
+
 ### Fixed
 - **Severity no longer understates a vulnerability.** When an advisory's label contradicted its
   CVSS score (e.g. label LOW, CVSS v3 5.3), the label won, so `--fail-on` and SARIF levels could

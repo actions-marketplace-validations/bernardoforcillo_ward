@@ -1,4 +1,4 @@
-//! Handler for `ward lint-sbom`.
+//! Handler for `ward sbom lint`.
 
 use std::process::ExitCode;
 
@@ -8,7 +8,7 @@ use ward_core::sbom::{Profile, profile_reports};
 use crate::cli::LintArgs;
 use crate::commands::exit_with;
 
-/// Execute `ward lint-sbom`.
+/// Execute `ward sbom lint`.
 pub fn run(args: LintArgs) -> ExitCode {
     let Some(payload) = load_cyclonedx_file(&args.file) else {
         return exit_with(
@@ -48,7 +48,7 @@ pub fn run(args: LintArgs) -> ExitCode {
     }
 
     if failed && args.strict {
-        return exit_with(1, Some("lint-sbom: one or more checks failed (--strict)."));
+        return exit_with(1, Some("sbom lint: one or more checks failed (--strict)."));
     }
     ExitCode::SUCCESS
 }

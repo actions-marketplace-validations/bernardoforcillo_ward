@@ -28,7 +28,7 @@ pub fn run(args: ReportArgs) -> ExitCode {
     };
 
     let format: OutputFormat = args.format.into();
-    let sign_key = match load_sign_key(args.sbom_sign_key.as_deref()) {
+    let sign_key = match load_sign_key(args.sign.sbom_sign_key.as_deref()) {
         Ok(key) => key,
         Err(msg) => return exit_with(2, Some(&msg)),
     };
@@ -43,7 +43,7 @@ pub fn run(args: ReportArgs) -> ExitCode {
     } else {
         match format_payload(&result, format) {
             Ok(payload) => {
-                let payload = match apply_cdx_version(payload, format, args.cdx_version)
+                let payload = match apply_cdx_version(payload, format, args.sign.cdx_version)
                     .and_then(|p| sign_payload(p, format, sign_key.as_deref()))
                 {
                     Ok(p) => p,

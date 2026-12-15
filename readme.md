@@ -26,7 +26,7 @@ executable**:
   minimum elements, **CERT-In**, and the **Italian ACN** procurement guideline
   (`--sbom-profile`, warnings only).
 - **Optional signing**: Ed25519 **JSF** signatures for CycloneDX and VEX output
-  (`--sbom-sign-key`) and `ward verify-sbom`.
+  (`--sbom-sign-key`) and `ward sbom verify`.
 - **Zero false negatives on errors**: OSV network failures and hydration errors
   are tracked in `unverified_components` and fail CI with exit code `2` unless
   `--allow-partial` is explicitly passed.
@@ -50,7 +50,7 @@ Source repository: [github.com/bernardoforcillo/ward](https://github.com/bernard
 | **SBOM formats** | CycloneDX 1.6 JSON (`bom-ref`, `dependencies`, hashes — recommended for BSI TR-03183-2), SPDX 2.3 JSON (`DESCRIBES`/`DEPENDS_ON` relationships, `checksums`, multi-license expressions), **SPDX 3.0.1 JSON-LD** (`--format spdx3`: Core, Software and SimpleLicensing profiles; the version BSI TR-03183-2 v2.1.0 accepts) |
 | **Security reports** | Terminal table, JSON, **SARIF 2.1.0** (GitHub/GitLab), **Markdown** (PR/MR comments), **CycloneDX VEX** (vulnerabilities only, linked to the SBOM by serial number), **OpenVEX v0.2.0** (`--format openvex`, readable by Trivy, Grype and Docker Scout), **CSAF 2.0 `csaf_vex`** (`--format csaf-vex`, the advisory format BSI recommends) |
 | **Compliance profiles** | `cra`, `bsi`, `ntia`, `cisa`, `certin`, `acn` via `--sbom-profile` (see [SBOM compliance profiles](#sbom-compliance-profiles)) |
-| **Signing** | Optional Ed25519 JSF signature on CycloneDX/VEX output, verified with `ward verify-sbom` |
+| **Signing** | Optional Ed25519 JSF signature on CycloneDX/VEX output, verified with `ward sbom verify` |
 | **Vulnerability feeds** | OSV (`querybatch` + `/v1/vulns/{id}` hydration), CISA KEV catalog, ENISA EUVD (`--enrich euvd`, SQLite-cached), FIRST EPSS (`--enrich epss`), CVSS v3 and v4.0 vector scoring, optional NVD 2.0 (`--enrich nvd`) |
 | **Monorepo support** | `--workspace` multi-language discovery (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`, `go.work`, nested lockfiles) without double-counting |
 | **Application ecosystems (25)** | Rust, JS/TS (npm/Yarn/pnpm), Python (pip/Poetry/uv), Go (+ `go.sum`), PHP, Java/Kotlin (Maven/Gradle), Ruby, .NET/NuGet, Dart/Flutter, Swift, Elixir, CocoaPods, R, Julia, Zig, Erlang, Crystal, Haskell, Perl, Terraform |
@@ -103,7 +103,7 @@ ward scan . --format cyclonedx --output sbom.cdx.json \
 # Emit a signed SBOM and a matching VEX from the same scan, then verify
 ward scan . --format cyclonedx --output sbom.cdx.json --sbom-sign-key key.pem
 ward report --last --format vex --sbom-sign-key key.pem > vex.json
-ward verify-sbom sbom.cdx.json --public-key pub.pem
+ward sbom verify sbom.cdx.json --public-key pub.pem
 ```
 
 ## CI/CD integration
@@ -156,33 +156,39 @@ docker run --rm -v "$PWD:/work" -w /work ward scan . --workspace
 ## CLI reference
 
 ```text
-ward scan [TARGET]
-  --workspace
-  --format {table,json,cyclonedx,spdx,spdx3,vex,openvex,csaf-vex,sarif,markdown}
-  --output PATH
-  --fail-on {none,kev,kev-overdue,critical,high}  (default: kev)
-  --enrich {none,nvd,epss,euvd,all}        (default: none)
-  --allow-partial
-  --sbom-author NAME                       (or WARD_SBOM_AUTHOR)
-  --sbom-author-email EMAIL                (or WARD_SBOM_AUTHOR_EMAIL)
-  --sbom-supplier NAME                     (or WARD_SBOM_SUPPLIER)
-  --sbom-supplier-url URL                  (or WARD_SBOM_SUPPLIER_URL)
-  --sbom-profile {cra,bsi,ntia,cisa,certin,acn}   (repeatable; warnings only)
-  --sbom-sign-key PEM_FILE                 (or WARD_SBOM_SIGN_KEY = PEM contents)
-  --cdx-version {1.6,1.7}                  (default: 1.6; cyclonedx and vex output)
-  --bundle DIR                             (evidence bundle: SBOM + VEX + manifest)
-  --license-lookup                         (fill missing licenses from deps.dev)
-  --license-deny SPDX[,SPDX...]            (exit 1 on denied licenses, e.g. 'GPL-*,AGPL-*')
-  --hash-download                          (compute SHA-512 from crates.io / Go proxy archives)
-  --vex-file FILE                          (repeatable; OpenVEX or CycloneDX VEX)
-  --quiet / --verbose
+ward scan [TARGET]                         (flags are grouped like in `ward scan --help`)
+  Input
+    --workspace
+    --vex-file FILE                        (repeatable; OpenVEX or CycloneDX VEX)
+  Output
+    --format {table,json,cyclonedx,spdx,spdx3,vex,openvex,csaf-vex,sarif,markdown}
+    --output PATH
+    --bundle DIR                           (evidence bundle: SBOM + VEX + manifest)
+  Signing
+    --sbom-sign-key PEM_FILE               (or WARD_SBOM_SIGN_KEY = PEM contents)
+    --cdx-version {1.6,1.7}                (default: 1.6; cyclonedx and vex output)
+  SBOM metadata
+    --sbom-author NAME                     (or WARD_SBOM_AUTHOR)
+    --sbom-author-email EMAIL              (or WARD_SBOM_AUTHOR_EMAIL)
+    --sbom-supplier NAME                   (or WARD_SBOM_SUPPLIER)
+    --sbom-supplier-url URL                (or WARD_SBOM_SUPPLIER_URL)
+  Enrichment
+    --enrich {none,nvd,epss,euvd,all}      (default: none)
+    --license-lookup                       (fill missing licenses from deps.dev)
+    --hash-download                        (compute SHA-512 from crates.io / Go proxy archives)
+  Policy
+    --fail-on {none,kev,kev-overdue,critical,high}  (default: kev)
+    --license-deny SPDX[,SPDX...]          (exit 1 on denied licenses, e.g. 'GPL-*,AGPL-*')
+    --allow-partial
+    --sbom-profile {cra,bsi,ntia,cisa,certin,acn}   (repeatable; warnings only)
+  Logging
+    --quiet / --verbose
 
 ward doctor
 ward kev refresh
-ward report --last [--cdx-version {1.6,1.7}] [--format {table,json,cyclonedx,spdx,spdx3,vex,openvex,csaf-vex,sarif,markdown}]
-                   [--sbom-sign-key PEM_FILE]
-ward verify-sbom FILE [--public-key PUBLIC_KEY_PEM]
-ward lint-sbom FILE [--sbom-profile {cra,bsi,ntia,cisa,certin,acn}]... [--strict]
+ward report --last [--format ...] [--sbom-sign-key PEM_FILE] [--cdx-version {1.6,1.7}]
+ward sbom verify FILE [--public-key PUBLIC_KEY_PEM]
+ward sbom lint FILE [--sbom-profile {cra,bsi,ntia,cisa,certin,acn}]... [--strict]
 ```
 
 ### Output format inference for `--output`
@@ -345,13 +351,13 @@ license, one `software_Package` per component (PURL, version, SHA-hashes, suppli
 described product, a `dependsOn` relationship per element with dependencies, and one
 `hasDeclaredLicense` relationship per known license (each license is its own SPDX expression,
 not joined). Limits: only the Core, Software and SimpleLicensing profiles are produced (no
-Build, Security, AI or Dataset); `ward lint-sbom` still reads CycloneDX only; the JSON-LD
+Build, Security, AI or Dataset); `ward sbom lint` still reads CycloneDX only; the JSON-LD
 output is checked in CI against both the SPDX 3.0.1 JSON schema and the official SHACL shapes
 (no violations on a 732-element graph); and the vulnerability data stays in the VEX formats. `--sbom-sign-key` does not apply to it.
 
 ### Scoring an existing SBOM
 
-`ward lint-sbom FILE` evaluates any CycloneDX JSON SBOM (not only ones Ward produced)
+`ward sbom lint FILE` evaluates any CycloneDX JSON SBOM (not only ones Ward produced)
 against every profile, or the ones you pass with `--sbom-profile`, and prints a per-profile
 score (checks passed out of total) with the reason for each failure. It exits 0 unless you
 pass `--strict`, which exits 1 when any evaluated check fails. The score counts checks, not
@@ -399,7 +405,7 @@ openssl genpkey -algorithm ed25519 -out key.pem
 openssl pkey -in key.pem -pubout -out pub.pem
 ```
 
-`ward verify-sbom FILE` checks the signature against the key embedded in the document,
+`ward sbom verify FILE` checks the signature against the key embedded in the document,
 which proves **integrity only**. Pass `--public-key pub.pem` to also confirm **who**
 signed it. Ward does not manage keys; protect `key.pem` or supply it through a secret.
 

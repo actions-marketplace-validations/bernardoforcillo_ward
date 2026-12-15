@@ -170,12 +170,12 @@ fn resolve_output_format(
 pub fn run(args: ScanArgs) -> ExitCode {
     guide::maybe_print_first_run(args.quiet);
 
-    let format = match resolve_output_format(args.format, args.output.as_deref()) {
+    let format = match resolve_output_format(args.output.format, args.output.output.as_deref()) {
         Ok(fmt) => fmt,
         Err(msg) => return exit_with(2, Some(&msg)),
     };
 
-    let sign_key = match load_sign_key(args.sbom_sign_key.as_deref()) {
+    let sign_key = match load_sign_key(args.sign.sbom_sign_key.as_deref()) {
         Ok(key) => key,
         Err(msg) => return exit_with(2, Some(&msg)),
     };
@@ -213,26 +213,34 @@ pub fn run(args: ScanArgs) -> ExitCode {
             })
     };
     let sbom_author =
-        env_or_arg(args.sbom_author.as_deref(), "WARD_SBOM_AUTHOR").map(|name| SbomEntity {
-            name,
-            email: env_or_arg(args.sbom_author_email.as_deref(), "WARD_SBOM_AUTHOR_EMAIL"),
-            url: None,
+        env_or_arg(args.metadata.sbom_author.as_deref(), "WARD_SBOM_AUTHOR").map(|name| {
+            SbomEntity {
+                name,
+                email: env_or_arg(
+                    args.metadata.sbom_author_email.as_deref(),
+                    "WARD_SBOM_AUTHOR_EMAIL",
+                ),
+                url: None,
+            }
         });
-    let sbom_supplier =
-        env_or_arg(args.sbom_supplier.as_deref(), "WARD_SBOM_SUPPLIER").map(|name| SbomEntity {
+    let sbom_supplier = env_or_arg(args.metadata.sbom_supplier.as_deref(), "WARD_SBOM_SUPPLIER")
+        .map(|name| SbomEntity {
             name,
             email: None,
-            url: env_or_arg(args.sbom_supplier_url.as_deref(), "WARD_SBOM_SUPPLIER_URL"),
+            url: env_or_arg(
+                args.metadata.sbom_supplier_url.as_deref(),
+                "WARD_SBOM_SUPPLIER_URL",
+            ),
         });
 
     let opts_target = args.target.clone();
     let opts = ScanOptions {
         target: args.target,
-        enrich: args.enrich.into(),
+        enrich: args.enrichment.enrich.into(),
         sbom_author,
         sbom_supplier,
-        hash_download: args.hash_download,
-        license_lookup: args.license_lookup,
+        hash_download: args.enrichment.hash_download,
+        license_lookup: args.enrichment.license_lookup,
     };
 
     let outcome = if args.workspace {
@@ -286,13 +294,13 @@ pub fn run(args: ScanArgs) -> ExitCode {
         if !args.quiet {
             outcome.print_table();
         }
-    } else if let Some(path) = args.output {
-        let retarget = args.cdx_version != CdxVersionArg::V16 && is_signable(format);
+    } else if let Some(path) = args.output.output {
+        let retarget = args.sign.cdx_version != CdxVersionArg::V16 && is_signable(format);
         if signed || retarget {
             let written = outcome
                 .format_payload(format)
                 .map_err(|e| e.to_string())
-                .and_then(|payload| apply_cdx_version(payload, format, args.cdx_version))
+                .and_then(|payload| apply_cdx_version(payload, format, args.sign.cdx_version))
                 .and_then(|payload| sign_payload(payload, format, sign_key.as_deref()))
                 .and_then(|payload| {
                     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -312,7 +320,7 @@ pub fn run(args: ScanArgs) -> ExitCode {
     } else {
         match outcome.format_payload(format) {
             Ok(payload) => {
-                let payload = match apply_cdx_version(payload, format, args.cdx_version)
+                let payload = match apply_cdx_version(payload, format, args.sign.cdx_version)
                     .and_then(|p| sign_payload(p, format, sign_key.as_deref()))
                 {
                     Ok(p) => p,
@@ -326,7 +334,7 @@ pub fn run(args: ScanArgs) -> ExitCode {
         }
     }
 
-    if let Some(dir) = &args.bundle {
+    if let Some(dir) = &args.output.bundle {
         let mut files: Vec<(String, Vec<u8>)> = Vec::new();
         for (name, fmt) in [
             ("sbom.cdx.json", OutputFormat::Cyclonedx),
@@ -337,7 +345,7 @@ pub fn run(args: ScanArgs) -> ExitCode {
             let payload = outcome
                 .format_payload(fmt)
                 .map_err(|e| e.to_string())
-                .and_then(|p| apply_cdx_version(p, fmt, args.cdx_version))
+                .and_then(|p| apply_cdx_version(p, fmt, args.sign.cdx_version))
                 .and_then(|p| sign_payload(p, fmt, sign_key.as_deref()));
             match payload {
                 Ok(p) => files.push((name.to_string(), p.into_bytes())),
@@ -360,7 +368,12 @@ pub fn run(args: ScanArgs) -> ExitCode {
 
     if !args.quiet {
         if matches!(format, OutputFormat::Cyclonedx | OutputFormat::Spdx) {
-            let profiles: Vec<Profile> = args.sbom_profile.iter().map(|p| (*p).into()).collect();
+            let profiles: Vec<Profile> = args
+                .policy
+                .sbom_profile
+                .iter()
+                .map(|p| (*p).into())
+                .collect();
             for warning in outcome.bsi_warnings(&profiles, signed) {
                 eprintln!("warn: {warning}");
             }
@@ -370,7 +383,7 @@ pub fn run(args: ScanArgs) -> ExitCode {
     }
 
     let unverified = outcome.unverified_count();
-    if unverified > 0 && !args.allow_partial {
+    if unverified > 0 && !args.policy.allow_partial {
         return exit_with(
             2,
             Some(&format!(
@@ -380,7 +393,7 @@ pub fn run(args: ScanArgs) -> ExitCode {
         );
     }
 
-    let violations = outcome.license_violations(&args.license_deny);
+    let violations = outcome.license_violations(&args.policy.license_deny);
     if !violations.is_empty() {
         for v in violations.iter().take(20) {
             eprintln!("license denied: {} ({})", v.component, v.license);
@@ -395,7 +408,7 @@ pub fn run(args: ScanArgs) -> ExitCode {
         );
     }
 
-    let fail_on: FailOn = args.fail_on.into();
+    let fail_on: FailOn = args.policy.fail_on.into();
     if outcome.fails(fail_on) {
         return exit_with(
             1,

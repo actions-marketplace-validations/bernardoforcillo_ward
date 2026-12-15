@@ -444,7 +444,7 @@ fn lint_sbom_scores_profiles_and_strict_fails_on_gaps() {
     .expect("write sbom");
 
     let ok = Command::new(ward_bin())
-        .args(["lint-sbom"])
+        .args(["sbom", "lint"])
         .arg(&path)
         .output()
         .expect("run lint-sbom");
@@ -455,14 +455,14 @@ fn lint_sbom_scores_profiles_and_strict_fails_on_gaps() {
     assert!(stdout.contains("no SHA-512 hash"), "{stdout}");
 
     let strict = Command::new(ward_bin())
-        .args(["lint-sbom", "--strict", "--sbom-profile", "bsi"])
+        .args(["sbom", "lint", "--strict", "--sbom-profile", "bsi"])
         .arg(&path)
         .output()
         .expect("run lint-sbom --strict");
     assert_eq!(strict.status.code(), Some(1));
 
     let missing = Command::new(ward_bin())
-        .args(["lint-sbom", "/definitely/not/here.json"])
+        .args(["sbom", "lint", "/definitely/not/here.json"])
         .output()
         .expect("run lint-sbom missing");
     assert_eq!(missing.status.code(), Some(2));
