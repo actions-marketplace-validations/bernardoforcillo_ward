@@ -25,9 +25,29 @@ Run these commands from the workspace root:
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 ```
+
+## Adding a CLI flag or command
+
+`ward scan` flags live in small groups in `crates/cli/src/cli.rs` (`ScopeArgs`, `OutputArgs`,
+`SignArgs`, `MetadataArgs`, `EnrichmentArgs`, `PolicyArgs`), each with its own `--help` heading.
+Add a flag to the group it belongs to rather than to `ScanArgs`, and reuse a group when another
+command needs the same flags (`report` reuses `SignArgs`). New data sources belong in `--enrich`
+as a value, not a new flag. Document the change in `readme.md` (CLI reference) and `changelog.md`.
+
+## Validating generated documents
+
+The CI `schemas` job exports the SBOM and VEX formats from a fixed scan result and validates them
+against the official CycloneDX, SPDX 3 (JSON schema and SHACL) and CSAF schemas. To run it locally:
+
+```sh
+WARD_SCHEMA_EXPORT_DIR=/tmp/ward-export cargo test -p ward-core --test schema_export
+python3 scripts/validate-schemas.py /tmp/ward-export
+```
+
+It needs `jsonschema`, `referencing`, `pyshacl` and `rdflib` (`pip install` them in a virtualenv).
 
 Keep pull requests focused, describe user-visible changes, and add or update
 tests when behavior changes. All contributions are distributed under the

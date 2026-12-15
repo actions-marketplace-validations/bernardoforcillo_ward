@@ -28,7 +28,7 @@ and [Antigravity](https://antigravity.google/docs/rules) documentation.
 - The project is licensed under `AGPL-3.0-or-later`.
 - Ward is a self-contained Rust SBOM generator and dependency vulnerability
   scanner (OSV, CISA KEV, optional NVD 2.0) supporting EU CRA security
-  workflows across 30+ ecosystems, multi-language `--workspace` monorepos,
+  workflows across 30+ ecosystems, multi-language monorepos (automatic workspace detection, `--dir`/`--exclude`/`--project` scope),
   embedded/IoT/Arduino, compiled binaries, and OCI/Docker images.
 - Keep filenames lowercase when practical. Preserve names required by Cargo or
   GitHub conventions, such as `Cargo.toml` and `AGENTS.md`.

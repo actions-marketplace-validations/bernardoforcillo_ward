@@ -4,56 +4,33 @@ All notable changes to this project will be documented here.
 
 ## Unreleased
 
-### Changed
-- **CLI layout.** The SBOM-file commands moved under one group: `ward sbom lint FILE` and
-  `ward sbom verify FILE`, replacing `ward lint-sbom` and `ward verify-sbom` (no aliases kept).
-  `ward scan --help` now groups its flags (Input, Output, Signing, SBOM
-  metadata, Enrichment, Policy, Logging); no flag was renamed or removed.
-
-### Fixed
-- **Severity no longer understates a vulnerability.** When an advisory's label contradicted its
-  CVSS score (e.g. label LOW, CVSS v3 5.3), the label won, so `--fail-on` and SARIF levels could
-  miss it. Ward now keeps the more severe of the label and the score-derived band.
-- **CycloneDX output was schema-invalid in two cases** (found by validating against the official
-  schema): the generator entry in `metadata.tools` lacked the required `type`, and licenses such
-  as Cargo's `MIT/Apache-2.0` were written as an invalid SPDX `id`. Dual licenses are now
-  `expression`s (`MIT OR Apache-2.0`), known SPDX ids are canonicalized, and anything else becomes
-  a free-form `name`. Malformed hashes (wrong length or non-hex) are now left out of the SBOM
-  instead of invalidating it.
-- **Go binaries** are now read through the structured `BuildInfo` block (inline Go 1.18+ format,
-  with a sentinel-delimited fallback) instead of a raw byte scan. `replace` directives yield the
-  module that was actually compiled in, `(devel)` modules stay visible without a PURL, and the
-  Go standard library is reported as `pkg:golang/stdlib@<version>`. Binaries over 32 MiB (most
-  real Go programs) are streamed instead of being skipped silently.
-- **Rust `cargo-auditable`** data now excludes build-only crates and the root crate, no longer maps
-  git/local crates onto crates.io PURLs, and records dependency edges.
-- **`go.mod`** `replace` directives are applied; **`pom.xml`** `${property}` versions are resolved
-  and unresolvable ones remain in the SBOM with a recorded reason instead of disappearing;
-  **`pnpm-lock.yaml`** no longer lists a package twice; PyPI PURLs use dashes per the PURL spec.
-
 ### Added
-- **`--license-lookup` and `--license-deny`** (Action inputs `license-lookup`, `license-deny`):
+- **Scan scope, like a Docker build context.** `--dir PATH` sets the context root,
+  `--exclude GLOB` (repeatable) and a `.wardignore` file skip directories, and `--project
+  NAME|PATH` (repeatable) scans only selected projects of a monorepo. The GitHub Action gets
+  matching `exclude` and `project` inputs.
+- **`--enrich licenses` and `--license-deny`** (Action inputs `license-lookup`, `license-deny`):
   fills missing licenses from deps.dev (cached 14 days) and exits 1 when a component uses a denied
   license. Deny patterns are case-insensitive SPDX ids with an optional trailing `*`; for `OR`
   expressions every alternative must be denied.
-- **`--hash-download`** (Action input `hash-download`): computes the SHA-512 BSI TR-03183-2
+- **`--enrich hashes`** (Action input `hash-download`): computes the SHA-512 BSI TR-03183-2
   requires by downloading crates.io and Go-proxy archives (cached, size-capped by
   `WARD_HASH_MAX_BYTES`, parallel). For crates.io the lockfile SHA-256 is cross-checked against the
   download and a mismatch is refused with a warning.
 - **`--bundle DIR`** writes an evidence bundle from one scan: CycloneDX and SPDX 3.0.1 SBOMs,
   CycloneDX and CSAF VEX, and a `manifest.json` with SHA-256 hashes (CycloneDX files are signed
   when a key is set). Adds a direct `sha2` dependency (already in the lockfile transitively).
-- **`--cdx-version {1.6,1.7}`** declares CycloneDX 1.7 on `cyclonedx` and `vex` output
+- **`--spec-version {1.6,1.7}`** declares CycloneDX 1.7 on `cyclonedx` and `vex` output
   (default stays 1.6); output validates against both official schemas and is applied before signing.
 - **CVSS v4.0**: `CVSS:4.0/…` vectors from OSV are now scored (new `cvss_v4` field, shown in the
   table, SARIF and VEX). Severity and `--fail-on` use the higher of the v3 and v4 scores, so
   advisories that only carry a v4 vector are no longer reported with unknown severity.
-- **OpenVEX** output (`--format openvex`, `.openvex.json`) and **`--vex-file`** input: findings an
+- **OpenVEX** output (`--format openvex`, `.openvex.json`) and **`--vex`** input: findings an
   OpenVEX or CycloneDX VEX marks `not_affected` for the exact PURL are suppressed and logged.
 - **`--fail-on kev-overdue`** fails only when a CISA KEV finding is past its remediation due date;
   the due date is now kept per finding (`kev_due_date`), shown in the table with an `OVERDUE`
   marker and exported as the `ward:kev-due-date` VEX property.
-- **`ward lint-sbom FILE`**: scores an existing CycloneDX SBOM against the compliance profiles
+- **`ward sbom lint FILE`**: scores an existing CycloneDX SBOM against the compliance profiles
   (passed checks out of total per profile, with the failing reasons); `--strict` exits 1 on gaps.
 - **SPDX 3.0.1** JSON-LD output (`--format spdx3`, `.spdx3.json`; Core, Software and
   SimpleLicensing profiles), the SPDX version BSI TR-03183-2 v2.1.0 accepts. Validated against the
@@ -111,7 +88,43 @@ All notable changes to this project will be documented here.
 - **Documentation**: expanded `readme.md` with capability matrix, CLI reference,
   and FAQ.
 
+### Changed
+- **CLI redesign** (breaking; pre-release, no aliases kept):
+  - `ward sbom lint FILE` and `ward sbom verify FILE` replace `lint-sbom` and `verify-sbom`;
+    `ward update` replaces `ward kev refresh`; `ward report` no longer needs `--last`.
+  - `--output` / `-o` is repeatable, so one scan writes several files (`-o sbom.cdx.json -o
+    results.sarif`); `FORMAT=PATH` sets a format explicitly. `--format` now only selects stdout.
+  - One `--enrich` list replaces three mechanisms: `nvd`, `epss`, `euvd`, `licenses`, `hashes`,
+    `all` (replacing `--license-lookup` and `--hash-download`).
+  - A directory containing several projects is scanned as a monorepo workspace automatically;
+    `--workspace` is gone and `--no-workspace` forces a single-project scan.
+  - Shorter flag names: `--author`, `--author-email`, `--supplier`, `--supplier-url`, `--sign-key`,
+    `--profile`, `--spec-version`, `--vex` (the `sbom-` prefix and `--cdx-version`/`--vex-file` are
+    removed). `--quiet` and `--verbose` are accepted by every command.
+  - `ward scan --help` groups its flags (Scope, Input, Output, Signing, SBOM metadata, Enrichment, Policy).
+  - The GitHub Action inputs are unchanged, except `workspace` now defaults to `auto` (`false`
+    forces a single project).
+
 ### Fixed
+- **Severity no longer understates a vulnerability.** When an advisory's label contradicted its
+  CVSS score (e.g. label LOW, CVSS v3 5.3), the label won, so `--fail-on` and SARIF levels could
+  miss it. Ward now keeps the more severe of the label and the score-derived band.
+- **CycloneDX output was schema-invalid in two cases** (found by validating against the official
+  schema): the generator entry in `metadata.tools` lacked the required `type`, and licenses such
+  as Cargo's `MIT/Apache-2.0` were written as an invalid SPDX `id`. Dual licenses are now
+  `expression`s (`MIT OR Apache-2.0`), known SPDX ids are canonicalized, and anything else becomes
+  a free-form `name`. Malformed hashes (wrong length or non-hex) are now left out of the SBOM
+  instead of invalidating it.
+- **Go binaries** are now read through the structured `BuildInfo` block (inline Go 1.18+ format,
+  with a sentinel-delimited fallback) instead of a raw byte scan. `replace` directives yield the
+  module that was actually compiled in, `(devel)` modules stay visible without a PURL, and the
+  Go standard library is reported as `pkg:golang/stdlib@<version>`. Binaries over 32 MiB (most
+  real Go programs) are streamed instead of being skipped silently.
+- **Rust `cargo-auditable`** data now excludes build-only crates and the root crate, no longer maps
+  git/local crates onto crates.io PURLs, and records dependency edges.
+- **`go.mod`** `replace` directives are applied; **`pom.xml`** `${property}` versions are resolved
+  and unresolvable ones remain in the SBOM with a recorded reason instead of disappearing;
+  **`pnpm-lock.yaml`** no longer lists a package twice; PyPI PURLs use dashes per the PURL spec.
 - **False negatives on OSV errors and offline scans**: network/parse/hydration
   failures and never-cached offline components are now tracked in
   `unverified_components` and fail with exit code `2` unless `--allow-partial` is

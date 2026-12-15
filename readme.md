@@ -24,9 +24,9 @@ executable**:
 - **SBOM compliance checks**: atomic requirement checks composed into profiles for
   the **EU CRA**, **BSI TR-03183-2**, **NTIA**, the 2026 **CISA/ANSSI/BSI/CERT-In/ACN**
   minimum elements, **CERT-In**, and the **Italian ACN** procurement guideline
-  (`--sbom-profile`, warnings only).
+  (`--profile`, warnings only).
 - **Optional signing**: Ed25519 **JSF** signatures for CycloneDX and VEX output
-  (`--sbom-sign-key`) and `ward sbom verify`.
+  (`--sign-key`) and `ward sbom verify`.
 - **Zero false negatives on errors**: OSV network failures and hydration errors
   are tracked in `unverified_components` and fail CI with exit code `2` unless
   `--allow-partial` is explicitly passed.
@@ -49,10 +49,13 @@ Source repository: [github.com/bernardoforcillo/ward](https://github.com/bernard
 |---|---|
 | **SBOM formats** | CycloneDX 1.6 JSON (`bom-ref`, `dependencies`, hashes — recommended for BSI TR-03183-2), SPDX 2.3 JSON (`DESCRIBES`/`DEPENDS_ON` relationships, `checksums`, multi-license expressions), **SPDX 3.0.1 JSON-LD** (`--format spdx3`: Core, Software and SimpleLicensing profiles; the version BSI TR-03183-2 v2.1.0 accepts) |
 | **Security reports** | Terminal table, JSON, **SARIF 2.1.0** (GitHub/GitLab), **Markdown** (PR/MR comments), **CycloneDX VEX** (vulnerabilities only, linked to the SBOM by serial number), **OpenVEX v0.2.0** (`--format openvex`, readable by Trivy, Grype and Docker Scout), **CSAF 2.0 `csaf_vex`** (`--format csaf-vex`, the advisory format BSI recommends) |
-| **Compliance profiles** | `cra`, `bsi`, `ntia`, `cisa`, `certin`, `acn` via `--sbom-profile` (see [SBOM compliance profiles](#sbom-compliance-profiles)) |
+| **Compliance profiles** | `cra`, `bsi`, `ntia`, `cisa`, `certin`, `acn` via `--profile` (see [SBOM compliance profiles](#sbom-compliance-profiles)) |
 | **Signing** | Optional Ed25519 JSF signature on CycloneDX/VEX output, verified with `ward sbom verify` |
 | **Vulnerability feeds** | OSV (`querybatch` + `/v1/vulns/{id}` hydration), CISA KEV catalog, ENISA EUVD (`--enrich euvd`, SQLite-cached), FIRST EPSS (`--enrich epss`), CVSS v3 and v4.0 vector scoring, optional NVD 2.0 (`--enrich nvd`) |
-| **Monorepo support** | `--workspace` multi-language discovery (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`, `go.work`, nested lockfiles) without double-counting |
+| **Monorepo support** | Automatic multi-language workspace detection (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`, `go.work`, nested lockfiles) without double-counting; `--no-workspace` forces a single project |
+| **Scan scope** | Docker-style context: `--dir`, `--exclude` / `.wardignore`, `--project` (see [Scope](#scope-context-exclusions-and-projects)) |
+| **Enrichment** | One `--enrich` list: `nvd`, `epss`, `euvd`, `licenses` (deps.dev), `hashes` (SHA-512 from registry archives) |
+| **Outputs** | Repeatable `-o` writes several files from one scan; `--bundle` writes a signed evidence bundle |
 | **Application ecosystems (25)** | Rust, JS/TS (npm/Yarn/pnpm), Python (pip/Poetry/uv), Go (+ `go.sum`), PHP, Java/Kotlin (Maven/Gradle), Ruby, .NET/NuGet, Dart/Flutter, Swift, Elixir, CocoaPods, R, Julia, Zig, Erlang, Crystal, Haskell, Perl, Terraform |
 | **C/C++ & Embedded / IoT (8)** | Conan, vcpkg, Arduino (`sketch.yaml`, `library.properties`), PlatformIO, ESP-IDF, Zephyr RTOS (`west.yml`), OpenWrt/Yocto (`opkg`) |
 | **OS & Container images** | `dpkg` (Debian/Ubuntu), `apk` (Alpine), `opkg`, installed Python (`*.dist-info`) and npm (`node_modules`) packages, Docker `save` tarballs, OCI Image Layouts (with `.wh.` whiteouts), remote OCI Distribution Spec v2 registries |
@@ -80,29 +83,42 @@ cargo install --path crates/cli
 # Scan the current repository
 ward scan .
 
-# Scan a multi-language monorepo without double-counting
-ward scan . --workspace
+# A directory with several projects is scanned as one monorepo workspace automatically
+# (`--no-workspace` scans it as a single project instead)
+ward scan ./monorepo
+
+# Scope the scan like a Docker build context: a root, exclusions and a project selection
+ward scan --dir ./monorepo --exclude fixtures --exclude 'apps/legacy'
+ward scan --dir ./monorepo --project web --project services/api
 
 # Generate a CycloneDX 1.6 SBOM (with dependency graph and hashes)
-ward scan . --workspace --output sbom.cdx.json
+ward scan . --output sbom.cdx.json
 
 # Generate SARIF 2.1.0 for GitHub Code Scanning / GitLab Security
-ward scan . --workspace --output results.sarif
+ward scan . --output results.sarif
 
 # Generate a Markdown summary for a PR / Merge Request comment
-ward scan . --workspace --format markdown --output report.md
+ward scan . --output report.md
+
+# One scan, several files (format from the extension, or FORMAT=PATH)
+ward scan . -o sbom.cdx.json -o vex=vex.json -o results.sarif
 
 # Scan a Docker tarball, OCI layout, or remote OCI image
 ward scan image.tar
 ward scan alpine:3.20
 
 # Check the SBOM against one or more compliance profiles (warnings on stderr)
-ward scan . --format cyclonedx --output sbom.cdx.json \
-  --sbom-profile cra --sbom-profile bsi --sbom-profile cisa
+ward scan . --output sbom.cdx.json --profile cra --profile bsi --profile cisa
+
+# Add data the lockfiles lack (licenses from deps.dev, SHA-512 hashes) and gate on licenses
+ward scan . --enrich licenses,hashes --license-deny 'GPL-*,AGPL-*' -o sbom.cdx.json
+
+# Gate CI on exploited and high-severity findings, with EPSS and EUVD context
+ward scan . --enrich epss,euvd --fail-on high
 
 # Emit a signed SBOM and a matching VEX from the same scan, then verify
-ward scan . --format cyclonedx --output sbom.cdx.json --sbom-sign-key key.pem
-ward report --last --format vex --sbom-sign-key key.pem > vex.json
+ward scan . --output sbom.cdx.json --sign-key key.pem
+ward report --format vex --sign-key key.pem > vex.json
 ward sbom verify sbom.cdx.json --public-key pub.pem
 ```
 
@@ -125,7 +141,6 @@ jobs:
       - uses: bernardoforcillo/ward@v0.1.0
         with:
           target: .
-          workspace: "true"
           format: sarif
           output: ward.sarif
           fail-on: kev
@@ -146,55 +161,96 @@ secret and pass it with the `sbom-sign-key` input:
           sbom-sign-key: ${{ secrets.SBOM_SIGNING_KEY }}
 ```
 
+All Action inputs (each maps to the CLI flag of the same name):
+
+| Input | Default | Flag |
+|---|---|---|
+| `target` | `.` | `TARGET` |
+| `workspace` | `auto` | `false` adds `--no-workspace` |
+| `exclude` | | `--exclude` (comma-separated globs) |
+| `project` | | `--project` (comma-separated names or paths) |
+| `format` | `table` | `--format`; with `output` set, it becomes `--output FORMAT=PATH` |
+| `output` | | `--output` |
+| `bundle` | | `--bundle` |
+| `cdx-version` | `1.6` | `--spec-version` |
+| `enrich` | `none` | `--enrich` (comma-separated) |
+| `license-lookup` | `false` | adds `licenses` to `--enrich` |
+| `hash-download` | `false` | adds `hashes` to `--enrich` |
+| `license-deny` | | `--license-deny` |
+| `fail-on` | `kev` | `--fail-on` |
+| `allow-partial` | `false` | `--allow-partial` |
+| `sbom-sign-key` | | `WARD_SBOM_SIGN_KEY` (pass a secret) |
+| `quiet` / `verbose` | `false` | `--quiet` / `--verbose` |
+
 ### Container image (Docker / Podman)
 
 ```sh
 docker build -t ward .
-docker run --rm -v "$PWD:/work" -w /work ward scan . --workspace
+docker run --rm -v "$PWD:/work" -w /work ward scan .
 ```
 
 ## CLI reference
 
 ```text
 ward scan [TARGET]                         (flags are grouped like in `ward scan --help`)
+  Scope
+    --dir PATH                             (context root; a relative TARGET is resolved inside it)
+    --project NAME|PATH                    (repeatable; scan only these monorepo projects)
+    --exclude GLOB                         (repeatable; also read from .wardignore at the root)
   Input
-    --workspace
-    --vex-file FILE                        (repeatable; OpenVEX or CycloneDX VEX)
+    --no-workspace                         (a directory with several projects is a workspace by default)
+    --vex FILE                             (repeatable; OpenVEX or CycloneDX VEX)
   Output
-    --format {table,json,cyclonedx,spdx,spdx3,vex,openvex,csaf-vex,sarif,markdown}
-    --output PATH
+    --format {table,json,cyclonedx,spdx,spdx3,vex,openvex,csaf-vex,sarif,markdown}   (stdout; default table)
+    -o, --output [FORMAT=]PATH             (repeatable; format from the extension unless FORMAT= is given)
     --bundle DIR                           (evidence bundle: SBOM + VEX + manifest)
   Signing
-    --sbom-sign-key PEM_FILE               (or WARD_SBOM_SIGN_KEY = PEM contents)
-    --cdx-version {1.6,1.7}                (default: 1.6; cyclonedx and vex output)
+    --sign-key PEM_FILE                    (or WARD_SBOM_SIGN_KEY = PEM contents)
+    --spec-version {1.6,1.7}               (default: 1.6; cyclonedx and vex output)
   SBOM metadata
-    --sbom-author NAME                     (or WARD_SBOM_AUTHOR)
-    --sbom-author-email EMAIL              (or WARD_SBOM_AUTHOR_EMAIL)
-    --sbom-supplier NAME                   (or WARD_SBOM_SUPPLIER)
-    --sbom-supplier-url URL                (or WARD_SBOM_SUPPLIER_URL)
+    --author NAME                          (or WARD_SBOM_AUTHOR)
+    --author-email EMAIL                   (or WARD_SBOM_AUTHOR_EMAIL)
+    --supplier NAME                        (or WARD_SBOM_SUPPLIER)
+    --supplier-url URL                     (or WARD_SBOM_SUPPLIER_URL)
   Enrichment
-    --enrich {none,nvd,epss,euvd,all}      (default: none)
-    --license-lookup                       (fill missing licenses from deps.dev)
-    --hash-download                        (compute SHA-512 from crates.io / Go proxy archives)
+    --enrich LIST                          (comma-separated or repeated: nvd, epss, euvd, licenses,
+                                            hashes, all; `all` = everything except `hashes`)
   Policy
     --fail-on {none,kev,kev-overdue,critical,high}  (default: kev)
     --license-deny SPDX[,SPDX...]          (exit 1 on denied licenses, e.g. 'GPL-*,AGPL-*')
     --allow-partial
-    --sbom-profile {cra,bsi,ntia,cisa,certin,acn}   (repeatable; warnings only)
-  Logging
-    --quiet / --verbose
+    --profile {cra,bsi,ntia,cisa,certin,acn}   (repeatable; warnings only)
 
 ward doctor
-ward kev refresh
-ward report --last [--format ...] [--sbom-sign-key PEM_FILE] [--cdx-version {1.6,1.7}]
+ward update                                (refresh the CISA KEV cache)
+ward report [--format ...] [--sign-key PEM_FILE] [--spec-version {1.6,1.7}]
 ward sbom verify FILE [--public-key PUBLIC_KEY_PEM]
-ward sbom lint FILE [--sbom-profile {cra,bsi,ntia,cisa,certin,acn}]... [--strict]
+ward sbom lint FILE [--profile {cra,bsi,ntia,cisa,certin,acn}]... [--strict]
+
+Global (every command): --quiet, --verbose
 ```
 
-### Output format inference for `--output`
+### Scope: context, exclusions and projects
 
-When `--output PATH` is passed and `--format` is omitted, Ward infers the
-format from the file extension:
+`--dir PATH` is the context root, like a Docker build context: every scope rule is relative to it,
+and nothing outside it is read. `ward scan --dir ./repo` scans the directory, and a relative `TARGET`
+that exists inside it (`ward scan --dir ./repo backend`) is taken from there. Image references and
+absolute paths stay as given.
+
+- **`--exclude GLOB`** (repeatable) and a **`.wardignore`** file at the root (one pattern per line,
+  `#` comments; `!` negation is not supported) skip directories. `*` and `?` stay inside a path
+  segment and `**` crosses segments. A pattern without `/` (`fixtures`) matches at any depth; one
+  with `/` (`apps/legacy`, `docs/**/examples`) is anchored at the root. Excluded directories are
+  skipped by both workspace discovery and the lockfile walk.
+- **`--project NAME|PATH`** (repeatable) scans only those projects of a monorepo. Several
+  selections stay a workspace scan; a single selection is a plain single-project scan of that
+  folder (anchored `--exclude` patterns are then relative to the project). A name that matches
+  nothing exits `2` and lists the available projects. It cannot be combined with `--no-workspace`.
+
+### Output files and format inference
+
+`--output` is repeatable and each file gets its own format, so one scan can write an SBOM, a VEX and a
+SARIF report. `--output PATH` infers the format from the extension:
 - `.sarif`, `.sarif.json` → `sarif`
 - `.md`, `.markdown` → `markdown`
 - `.vex.json` → `vex`
@@ -205,9 +261,10 @@ format from the file extension:
 - `.spdx.json` → `spdx`
 - `.json` → `json`
 
-Passing `--format table` with `--output` or using an unrecognized extension
-without `--format` exits with code `2` rather than silently writing another
-format.
+`--output FORMAT=PATH` (for example `--output cyclonedx=bom.json`) sets the format explicitly.
+`--format` only chooses what is printed to stdout: it defaults to the table, and nothing is printed
+when only `--output` is given. An unrecognized extension, or `table=PATH`, exits with code `2` rather
+than silently writing another format.
 
 ### Exit codes
 
@@ -224,7 +281,7 @@ format.
 - **`WARD_SBOM_AUTHOR`** & **`WARD_SBOM_AUTHOR_EMAIL`**: default BSI TR-03183-2 SBOM creator/author metadata.
 - **`WARD_SBOM_SUPPLIER`** & **`WARD_SBOM_SUPPLIER_URL`**: default BSI TR-03183-2 product supplier/manufacturer metadata.
 - **`WARD_SBOM_SIGN_KEY`**: Ed25519 PKCS#8 PEM private key (the PEM text itself, not a path) used to sign CycloneDX/VEX output.
-- **`WARD_HASH_MAX_BYTES`**: per-archive size cap for `--hash-download` (default 64 MiB).
+- **`WARD_HASH_MAX_BYTES`**: per-archive size cap for `--enrich hashes` (default 64 MiB).
 - **`WARD_CONCURRENCY`**: parallel network workers (default `8`, range `1`–`64`).
 - **`NVD_API_KEY`**: optional NVD 2.0 API key for `--enrich nvd` or `--enrich all`.
 
@@ -257,6 +314,8 @@ format.
 ### Known limitations
 
 - **RPM** databases (RHEL, Amazon Linux, Fedora) are not read yet.
+- **Scope:** `.wardignore` supports no `!` negation, and after a single `--project` selection
+  anchored `--exclude` patterns are relative to that project's folder.
 - **Vendored or statically linked C/C++ libraries** inside binaries are not detected.
 - **Go binaries built before Go 1.18** are only read when under 32 MiB; **Rust
   `cargo-auditable`** data is only searched in binaries under 32 MiB.
@@ -271,7 +330,7 @@ format.
 ## SBOM compliance profiles
 
 Each requirement is an independent check; a profile is a named list of checks.
-Select profiles with the repeatable `--sbom-profile`. Failed checks are printed as
+Select profiles with the repeatable `--profile`. Failed checks are printed as
 `warn: <profile>: …` on stderr and **never change the exit code**. Without the flag,
 only the legacy BSI license/supplier warnings are shown.
 
@@ -297,9 +356,9 @@ any PURL. The ACN one-level depth rule
 conflicts with the transitive coverage required elsewhere and is not modeled. Japan
 (METI) is not included because its guide could not be verified.
 
-### Licenses (`--license-lookup`, `--license-deny`)
+### Licenses (`--enrich licenses`, `--license-deny`)
 
-Many lockfiles carry no license data (npm v1, Go, `Cargo.lock`, pip). `--license-lookup` asks the
+Many lockfiles carry no license data (npm v1, Go, `Cargo.lock`, pip). `--enrich licenses` asks the
 public [deps.dev](https://deps.dev) API for components that declare none (cargo, npm, PyPI, NuGet,
 Go, Maven) and records the answer, which also improves the BSI/CISA license checks. Answers are
 cached for 14 days; an unreachable API leaves licenses unknown and adds a warning. deps.dev reports
@@ -310,12 +369,12 @@ compared case-insensitively, a trailing `*` matches a prefix, and `+` suffixes a
 SPDX expression, every `OR` alternative must contain a denied license (a permissive alternative
 keeps the component allowed), one denied term in an `AND` denies it, and a `WITH` exception does
 not lift the denial. Unknown or empty licenses are never denied, so combine the flag with
-`--license-lookup` for useful coverage. This is a policy gate, not legal advice.
+`--enrich licenses` for useful coverage. This is a policy gate, not legal advice.
 
-### SHA-512 hashes (`--hash-download`)
+### SHA-512 hashes (`--enrich hashes`)
 
 BSI TR-03183-2 requires a SHA-512 per component, but lockfiles mostly carry SHA-256 or nothing.
-With `--hash-download`, Ward downloads the package archive and hashes it. Supported: **crates.io**
+With `--enrich hashes`, Ward downloads the package archive and hashes it. Supported: **crates.io**
 (`.crate`) and the **Go module proxy** (`.zip`); other ecosystems are left as they are (npm
 lockfiles usually carry SHA-512 already). Each archive is downloaded once and cached
 permanently in the local cache; downloads run in parallel and are capped by
@@ -337,7 +396,7 @@ the manifest is not itself signed (store it with the files, or sign it with your
 
 ### CycloneDX 1.7
 
-`--cdx-version 1.7` sets `specVersion` to `1.7` on `cyclonedx` and `vex` output (the default
+`--spec-version 1.7` sets `specVersion` to `1.7` on `cyclonedx` and `vex` output (the default
 stays `1.6`). Ward builds one document body for both versions, which validates against the
 official 1.6 and 1.7 JSON schemas; it uses none of the 1.7-only additions (citations,
 attribution, the cryptography registry), so the switch only changes the declared version.
@@ -353,12 +412,12 @@ described product, a `dependsOn` relationship per element with dependencies, and
 not joined). Limits: only the Core, Software and SimpleLicensing profiles are produced (no
 Build, Security, AI or Dataset); `ward sbom lint` still reads CycloneDX only; the JSON-LD
 output is checked in CI against both the SPDX 3.0.1 JSON schema and the official SHACL shapes
-(no violations on a 732-element graph); and the vulnerability data stays in the VEX formats. `--sbom-sign-key` does not apply to it.
+(no violations on a 732-element graph); and the vulnerability data stays in the VEX formats. `--sign-key` does not apply to it.
 
 ### Scoring an existing SBOM
 
 `ward sbom lint FILE` evaluates any CycloneDX JSON SBOM (not only ones Ward produced)
-against every profile, or the ones you pass with `--sbom-profile`, and prints a per-profile
+against every profile, or the ones you pass with `--profile`, and prints a per-profile
 score (checks passed out of total) with the reason for each failure. It exits 0 unless you
 pass `--strict`, which exits 1 when any evaluated check fails. The score counts checks, not
 components: a profile with 8 checks and 2 failures scores 75% however many components are
@@ -372,7 +431,7 @@ vulnerability findings (analysis state, severity, CVSS, KEV/EPSS properties). It
 to the SBOM through `externalReferences` (`urn:cdx:<serial>/<version>`), so the SBOM stays
 an immutable inventory of one software version, as BSI TR-03183-2 expects. Each scan
 produces its own serial number: render the SBOM and the VEX from the **same scan**
-(for example `ward scan … && ward report --last --format vex`) so the link matches.
+(for example `ward scan … && ward report --format vex`) so the link matches.
 
 **OpenVEX.** `--format openvex` (or an `.openvex.json` output path) writes an OpenVEX
 v0.2.0 document: one statement per vulnerability and status, with `under_investigation`,
@@ -383,20 +442,20 @@ v0.2.0 document: one statement per vulnerability and status, with `under_investi
 document that validates against the official OASIS JSON schema. Products are identified by
 PURL, one vulnerability entry is emitted per CVE (or OSV/EUVD id when no CVE exists), and each
 status maps to `known_affected` (with a remediation), `known_not_affected` (with an impact
-threat), `fixed` or `under_investigation`. The `publisher` is taken from `--sbom-supplier` or
-`--sbom-author`; without either it is `unspecified` with the namespace `urn:ward:unspecified`,
+threat), `fixed` or `under_investigation`. The `publisher` is taken from `--supplier` or
+`--author`; without either it is `unspecified` with the namespace `urn:ward:unspecified`,
 so set one before publishing. Ward neither signs CSAF files (CSAF uses detached OpenPGP
 signatures) nor submits them to any platform, and it does not populate CVSS `scores` because
 it keeps the base score, not the full vector.
 
-**Consuming VEX.** `ward scan --vex-file FILE` (repeatable) reads an OpenVEX or CycloneDX
+**Consuming VEX.** `ward scan --vex FILE` (repeatable) reads an OpenVEX or CycloneDX
 VEX file and removes findings it marks `not_affected` (or CycloneDX `false_positive`) for the
 **exact component PURL**, ignoring qualifiers. `affected`, `fixed` and `under_investigation`
 statements never suppress anything. Each suppression is added to the scan warnings and a
 count is printed on stderr, so `--fail-on` and every output reflect the VEX while the
 decision stays auditable. A statement for another version of the same package does not match.
 
-**Signing.** `--sbom-sign-key` signs `cyclonedx` and `vex` output with an Ed25519 key,
+**Signing.** `--sign-key` signs `cyclonedx` and `vex` output with an Ed25519 key,
 using a JSF `signature` object over the RFC 8785 canonical form of the document. Generate
 a key with OpenSSL 3 (the LibreSSL shipped with macOS does not support Ed25519):
 
@@ -415,7 +474,7 @@ signed it. Ward does not manage keys; protect `key.pem` or supply it through a s
 Ward generates CycloneDX 1.6 SBOMs with `bom-ref` identifiers, top-level and
 transitive `dependencies`, and cryptographic hashes (`SHA-256`/`SHA-512`/`SHA-1`),
 and flags vulnerabilities listed in CISA KEV as EU CRA Article 14 candidates.
-For **BSI TR-03183-2 (Germany)**, use `--format cyclonedx` (CycloneDX 1.6), as
+For **BSI TR-03183-2 (Germany)**, write a CycloneDX 1.6 file (`--output sbom.cdx.json`), as
 TR-03183-2 requires CycloneDX >= 1.4 or SPDX >= 3.0.1.
 
 BSI TR-03183-2 field handling notes:
@@ -432,7 +491,7 @@ BSI TR-03183-2 field handling notes:
   `/etc/os-release` `VERSION_ID` when present).
 
 ### How do I check an SBOM against a country's requirements?
-Run `ward scan . --format cyclonedx --sbom-profile <profile>` (repeat the flag for several
+Run `ward scan . --output sbom.cdx.json --profile <profile>` (repeat the flag for several
 profiles). See [SBOM compliance profiles](#sbom-compliance-profiles) for what each profile
 checks and which fields Ward cannot yet express.
 
@@ -443,7 +502,7 @@ releases do not pass silently (pass `--allow-partial` to override).
 
 ### How does Ward handle ENISA EUVD, CISA KEV, and FIRST EPSS enrichment?
 By default, Ward matches OSV advisories against the local **CISA KEV** catalog.
-Pass `--enrich euvd`, `--enrich epss`, or `--enrich all` to add **ENISA EUVD**
+Pass `--enrich euvd`, `--enrich epss`, `--enrich euvd,epss`, or `--enrich all` to add **ENISA EUVD**
 identifiers/exploitation flags and **FIRST EPSS** probabilities. Both CISA KEV
 and ENISA EUVD exploited vulnerabilities are counted under `Exploited (KEV/EUVD)`
 and trigger `--fail-on kev`. EUVD lookups are persisted in the local SQLite cache
@@ -455,7 +514,7 @@ bundled SQLite, pure-Rust TLS, and a native OCI/Docker layer and registry
 scanner in a single binary.
 
 ### Can Ward scan multi-language monorepos and embedded/Arduino firmware?
-Yes. `ward scan . --workspace` discovers subprojects across Rust, Node.js,
+Yes. `ward scan .` discovers subprojects across Rust, Node.js,
 Python, Go, Java, PHP, C/C++, Arduino, PlatformIO, ESP-IDF, Zephyr, and other
 ecosystems without double-counting components across parent and child folders.
 
@@ -483,8 +542,8 @@ checks before opening a pull request:
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 ```
 
 Parser conformance uses golden files under `crates/core/tests/golden/<case>/`. After an
