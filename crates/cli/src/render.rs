@@ -152,6 +152,22 @@ fn write_finding_card(
     if let Some(score) = m.cvss_v3 {
         meta_tags.push(dim(&format!("[CVSS {score:.1}]"), color));
     }
+    if let Some(score) = m.cvss_v4 {
+        meta_tags.push(dim(&format!("[CVSS 4.0 {score:.1}]"), color));
+    }
+    if m.in_kev
+        && let Some(due) = m.kev_due_date
+    {
+        let overdue = if due < chrono::Utc::now() {
+            " OVERDUE"
+        } else {
+            ""
+        };
+        meta_tags.push(dim(
+            &format!("[KEV due {}{overdue}]", due.format("%Y-%m-%d")),
+            color,
+        ));
+    }
     if let Some(epss) = m.epss {
         meta_tags.push(dim(&format!("[EPSS {:.1}%]", epss * 100.0), color));
     }

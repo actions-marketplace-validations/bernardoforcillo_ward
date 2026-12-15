@@ -15,15 +15,26 @@ executable**:
 - **Vulnerability & exploitation intelligence**: **OSV** batch queries with full
   advisory hydration, **CISA KEV** active-exploitation matching, **ENISA EUVD**
   EU vulnerability & exploitation enrichment (`--enrich euvd`, SQLite-cached),
-  **FIRST EPSS** scoring (`--enrich epss`), real **CVSS v3** vector scoring, and
+  **FIRST EPSS** scoring (`--enrich epss`), real **CVSS v3 and v4.0** vector scoring, and
   optional **NVD 2.0** enrichment (`--enrich nvd`).
 - **Security & CI outputs**: Terminal tables, normalized JSON, **SARIF 2.1.0**
-  (GitHub Code Scanning & GitLab Security), and **Markdown** (PR/MR comments).
+  (GitHub Code Scanning & GitLab Security), **Markdown** (PR/MR comments), and a
+  separate **CycloneDX VEX** document that keeps vulnerability findings out of the
+  SBOM inventory.
+- **SBOM compliance checks**: atomic requirement checks composed into profiles for
+  the **EU CRA**, **BSI TR-03183-2**, **NTIA**, the 2026 **CISA/ANSSI/BSI/CERT-In/ACN**
+  minimum elements, **CERT-In**, and the **Italian ACN** procurement guideline
+  (`--sbom-profile`, warnings only).
+- **Optional signing**: Ed25519 **JSF** signatures for CycloneDX and VEX output
+  (`--sbom-sign-key`) and `ward verify-sbom`.
 - **Zero false negatives on errors**: OSV network failures and hydration errors
   are tracked in `unverified_components` and fail CI with exit code `2` unless
   `--allow-partial` is explicitly passed.
 - **Fast local SQLite caching**: Bundled WAL-mode SQLite cache (`~/.ward/cache.db`)
   caches OSV advisories (12h TTL), CISA KEV (24h TTL), and ENISA EUVD (24h TTL).
+- **Parallel, resilient networking**: OSV batches, advisory lookups, EUVD lookups and
+  workspace projects run in parallel (`WARD_CONCURRENCY`, default 8); transient HTTP
+  failures are retried with exponential backoff.
 
 > **EU CRA compliance note:** Ward prepares machine-readable SBOMs,
 > vulnerability evidence, and exploited (CISA KEV / ENISA EUVD) candidate flags
@@ -36,14 +47,16 @@ Source repository: [github.com/bernardoforcillo/ward](https://github.com/bernard
 
 | Capability | Details |
 |---|---|
-| **SBOM formats** | CycloneDX 1.6 JSON (`bom-ref`, `dependencies`, hashes — recommended for BSI TR-03183-2), SPDX 2.3 JSON (`DESCRIBES`/`DEPENDS_ON` relationships, `checksums`, multi-license expressions) |
-| **Security reports** | Terminal table, JSON, **SARIF 2.1.0** (GitHub/GitLab), **Markdown** (PR/MR comments) |
-| **Vulnerability feeds** | OSV (`querybatch` + `/v1/vulns/{id}` hydration), CISA KEV catalog, ENISA EUVD (`--enrich euvd`, SQLite-cached), FIRST EPSS (`--enrich epss`), CVSS v3 vector scoring, optional NVD 2.0 (`--enrich nvd`) |
+| **SBOM formats** | CycloneDX 1.6 JSON (`bom-ref`, `dependencies`, hashes — recommended for BSI TR-03183-2), SPDX 2.3 JSON (`DESCRIBES`/`DEPENDS_ON` relationships, `checksums`, multi-license expressions), **SPDX 3.0.1 JSON-LD** (`--format spdx3`: Core, Software and SimpleLicensing profiles; the version BSI TR-03183-2 v2.1.0 accepts) |
+| **Security reports** | Terminal table, JSON, **SARIF 2.1.0** (GitHub/GitLab), **Markdown** (PR/MR comments), **CycloneDX VEX** (vulnerabilities only, linked to the SBOM by serial number), **OpenVEX v0.2.0** (`--format openvex`, readable by Trivy, Grype and Docker Scout), **CSAF 2.0 `csaf_vex`** (`--format csaf-vex`, the advisory format BSI recommends) |
+| **Compliance profiles** | `cra`, `bsi`, `ntia`, `cisa`, `certin`, `acn` via `--sbom-profile` (see [SBOM compliance profiles](#sbom-compliance-profiles)) |
+| **Signing** | Optional Ed25519 JSF signature on CycloneDX/VEX output, verified with `ward verify-sbom` |
+| **Vulnerability feeds** | OSV (`querybatch` + `/v1/vulns/{id}` hydration), CISA KEV catalog, ENISA EUVD (`--enrich euvd`, SQLite-cached), FIRST EPSS (`--enrich epss`), CVSS v3 and v4.0 vector scoring, optional NVD 2.0 (`--enrich nvd`) |
 | **Monorepo support** | `--workspace` multi-language discovery (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`, `go.work`, nested lockfiles) without double-counting |
 | **Application ecosystems (25)** | Rust, JS/TS (npm/Yarn/pnpm), Python (pip/Poetry/uv), Go (+ `go.sum`), PHP, Java/Kotlin (Maven/Gradle), Ruby, .NET/NuGet, Dart/Flutter, Swift, Elixir, CocoaPods, R, Julia, Zig, Erlang, Crystal, Haskell, Perl, Terraform |
 | **C/C++ & Embedded / IoT (8)** | Conan, vcpkg, Arduino (`sketch.yaml`, `library.properties`), PlatformIO, ESP-IDF, Zephyr RTOS (`west.yml`), OpenWrt/Yocto (`opkg`) |
-| **OS & Container images** | `dpkg` (Debian/Ubuntu), `apk` (Alpine), `opkg`, Docker `save` tarballs, OCI Image Layouts (with `.wh.` whiteouts), remote OCI Distribution Spec v2 registries |
-| **Compiled binaries** | Go `BuildInfo` and Rust `cargo-auditable` |
+| **OS & Container images** | `dpkg` (Debian/Ubuntu), `apk` (Alpine), `opkg`, installed Python (`*.dist-info`) and npm (`node_modules`) packages, Docker `save` tarballs, OCI Image Layouts (with `.wh.` whiteouts), remote OCI Distribution Spec v2 registries |
+| **Compiled binaries** | Go `BuildInfo` (modules, `replace` directives, standard library; streamed so large binaries are covered) and Rust `cargo-auditable` (runtime crates only) |
 | **Caching** | Bundled WAL-mode SQLite cache (`~/.ward/cache.db`) with explicit `--allow-partial` gating |
 | **Runtime dependencies** | None (single executable; no Syft, no Docker daemon, no system SQLite or OpenSSL) |
 | **License** | `AGPL-3.0-or-later` |
@@ -82,6 +95,15 @@ ward scan . --workspace --format markdown --output report.md
 # Scan a Docker tarball, OCI layout, or remote OCI image
 ward scan image.tar
 ward scan alpine:3.20
+
+# Check the SBOM against one or more compliance profiles (warnings on stderr)
+ward scan . --format cyclonedx --output sbom.cdx.json \
+  --sbom-profile cra --sbom-profile bsi --sbom-profile cisa
+
+# Emit a signed SBOM and a matching VEX from the same scan, then verify
+ward scan . --format cyclonedx --output sbom.cdx.json --sbom-sign-key key.pem
+ward report --last --format vex --sbom-sign-key key.pem > vex.json
+ward verify-sbom sbom.cdx.json --public-key pub.pem
 ```
 
 ## CI/CD integration
@@ -113,6 +135,17 @@ jobs:
           sarif_file: ward.sarif
 ```
 
+To sign `cyclonedx` or `vex` output, store an Ed25519 PKCS#8 PEM private key as a
+secret and pass it with the `sbom-sign-key` input:
+
+```yaml
+      - uses: bernardoforcillo/ward@v0.1.0
+        with:
+          format: cyclonedx
+          output: sbom.cdx.json
+          sbom-sign-key: ${{ secrets.SBOM_SIGNING_KEY }}
+```
+
 ### Container image (Docker / Podman)
 
 ```sh
@@ -125,20 +158,28 @@ docker run --rm -v "$PWD:/work" -w /work ward scan . --workspace
 ```text
 ward scan [TARGET]
   --workspace
-  --format {table,json,cyclonedx,spdx,sarif,markdown}
+  --format {table,json,cyclonedx,spdx,spdx3,vex,openvex,csaf-vex,sarif,markdown}
   --output PATH
-  --fail-on {none,kev,critical,high}       (default: kev)
+  --fail-on {none,kev,kev-overdue,critical,high}  (default: kev)
   --enrich {none,nvd,epss,euvd,all}        (default: none)
   --allow-partial
   --sbom-author NAME                       (or WARD_SBOM_AUTHOR)
   --sbom-author-email EMAIL                (or WARD_SBOM_AUTHOR_EMAIL)
   --sbom-supplier NAME                     (or WARD_SBOM_SUPPLIER)
   --sbom-supplier-url URL                  (or WARD_SBOM_SUPPLIER_URL)
+  --sbom-profile {cra,bsi,ntia,cisa,certin,acn}   (repeatable; warnings only)
+  --sbom-sign-key PEM_FILE                 (or WARD_SBOM_SIGN_KEY = PEM contents)
+  --cdx-version {1.6,1.7}                  (default: 1.6; cyclonedx and vex output)
+  --bundle DIR                             (evidence bundle: SBOM + VEX + manifest)
+  --vex-file FILE                          (repeatable; OpenVEX or CycloneDX VEX)
   --quiet / --verbose
 
 ward doctor
 ward kev refresh
-ward report --last [--format {table,json,cyclonedx,spdx,sarif,markdown}]
+ward report --last [--cdx-version {1.6,1.7}] [--format {table,json,cyclonedx,spdx,spdx3,vex,openvex,csaf-vex,sarif,markdown}]
+                   [--sbom-sign-key PEM_FILE]
+ward verify-sbom FILE [--public-key PUBLIC_KEY_PEM]
+ward lint-sbom FILE [--sbom-profile {cra,bsi,ntia,cisa,certin,acn}]... [--strict]
 ```
 
 ### Output format inference for `--output`
@@ -147,7 +188,11 @@ When `--output PATH` is passed and `--format` is omitted, Ward infers the
 format from the file extension:
 - `.sarif`, `.sarif.json` → `sarif`
 - `.md`, `.markdown` → `markdown`
+- `.vex.json` → `vex`
+- `.openvex.json` → `openvex`
+- `.csaf.json` → `csaf-vex`
 - `.cdx.json` → `cyclonedx`
+- `.spdx3.json` → `spdx3`
 - `.spdx.json` → `spdx`
 - `.json` → `json`
 
@@ -169,6 +214,8 @@ format.
 - **`WARD_CACHE`**: SQLite cache path (default: `~/.ward/cache.db`, WAL mode; 12h OSV TTL, 24h CISA KEV & ENISA EUVD TTL).
 - **`WARD_SBOM_AUTHOR`** & **`WARD_SBOM_AUTHOR_EMAIL`**: default BSI TR-03183-2 SBOM creator/author metadata.
 - **`WARD_SBOM_SUPPLIER`** & **`WARD_SBOM_SUPPLIER_URL`**: default BSI TR-03183-2 product supplier/manufacturer metadata.
+- **`WARD_SBOM_SIGN_KEY`**: Ed25519 PKCS#8 PEM private key (the PEM text itself, not a path) used to sign CycloneDX/VEX output.
+- **`WARD_CONCURRENCY`**: parallel network workers (default `8`, range `1`–`64`).
 - **`NVD_API_KEY`**: optional NVD 2.0 API key for `--enrich nvd` or `--enrich all`.
 
 ## Supported ecosystems and targets
@@ -185,10 +232,139 @@ format.
   (ESP-IDF), `west.yml` (Zephyr RTOS), `opkg` (OpenWrt/Yocto).
 - **OS package databases:** `dpkg` (`/var/lib/dpkg/status`), `apk`
   (`/lib/apk/db/installed`), `opkg` (`/usr/lib/opkg/status`).
-- **Compiled binaries:** Go `BuildInfo` and Rust `cargo-auditable`.
+- **Compiled binaries:**
+  - *Go* (1.18+ inline `BuildInfo`): module dependencies, with `replace` directives
+    resolved to the module that was actually compiled in, `(devel)` modules kept
+    visible without a PURL, and the standard library as `pkg:golang/stdlib@x.y.z`.
+    Binaries above 32 MiB are streamed with bounded memory instead of skipped.
+  - *Rust* (`cargo-auditable`): runtime crates only. Build-only crates and the root
+    crate are excluded, and git/local crates are listed without a crates.io PURL.
 - **Container images:** Docker `save` tarballs (`.tar`/`.tar.gz`), OCI Image
   Layouts (`oci-layout` + `index.json`), and remote OCI Distribution Spec v2
-  registries.
+  registries. Layers contribute OS packages, lockfiles, binaries, and installed
+  Python (`*.dist-info/METADATA`) and npm (`node_modules/**/package.json`) packages.
+
+### Known limitations
+
+- **RPM** databases (RHEL, Amazon Linux, Fedora) are not read yet.
+- **Vendored or statically linked C/C++ libraries** inside binaries are not detected.
+- **Go binaries built before Go 1.18** are only read when under 32 MiB; **Rust
+  `cargo-auditable`** data is only searched in binaries under 32 MiB.
+- Installed Python/npm packages are read from **container images**, not from arbitrary
+  directories such as a local virtualenv.
+- Scoped npm packages are emitted as `pkg:npm/@scope/name@x.y.z` (not percent-encoded);
+  OSV matches them, but other tools may expect `%40scope`.
+- Versions managed by a parent POM/BOM, and unresolvable `${property}` versions, stay in
+  the SBOM without a PURL, with the reason recorded; they are skipped for vulnerability
+  lookup, so they show up as gaps rather than as clean results.
+
+## SBOM compliance profiles
+
+Each requirement is an independent check; a profile is a named list of checks.
+Select profiles with the repeatable `--sbom-profile`. Failed checks are printed as
+`warn: <profile>: …` on stderr and **never change the exit code**. Without the flag,
+only the legacy BSI license/supplier warnings are shown.
+
+| Profile | Source | Checks |
+|---|---|---|
+| `cra` | EU Cyber Resilience Act, Annex I Part II | product name and version, top-level dependencies |
+| `bsi` | BSI TR-03183-2 | license, supplier, **SHA-512 hash**, **no embedded vulnerabilities**, version, PURL, author, timestamp, product, transitive dependencies |
+| `ntia` | NTIA minimum elements (2021) | supplier, version, PURL, top-level dependencies, author, timestamp |
+| `cisa` | 2026 Minimum Elements (CISA, NSA, ANSSI, BSI, CERT-In, ACN, METI, ASD and others) | producer, version, PURL, hash, license, transitive dependencies, author, timestamp, tool, generation context, signature |
+| `certin` | India CERT-In SBOM guidelines v2.0 | the fields Ward can express |
+| `acn` | Italy ACN procurement guideline (Law 90/2024, art. 14) | version, supplier, supplier URL, product |
+
+Ward records the **generation context** as a CycloneDX `metadata.lifecycles` phase:
+`pre-build` for lockfile and directory scans, `post-build` for container images.
+
+Not covered because Ward has no field for them: producer country (ACN), component
+description, end-of-life date and criticality (CERT-In). The ACN one-level depth rule
+conflicts with the transitive coverage required elsewhere and is not modeled. Japan
+(METI) is not included because its guide could not be verified.
+
+### Evidence bundle
+
+`ward scan . --bundle ./evidence` writes, from one scan, `sbom.cdx.json`, `sbom.spdx3.json`,
+`vex.cdx.json`, `vex.csaf.json` and a `manifest.json` listing each file's SHA-256, size, the
+Ward version, the target and the generation time. Because every file comes from the same
+scan, the VEX links match the SBOM serial number. CycloneDX files are signed when a signing
+key is set. The bundle is a convenience for assembling the SBOM part of CRA technical
+documentation: Ward writes the files locally and does not store, send or archive them, and
+the manifest is not itself signed (store it with the files, or sign it with your own tooling).
+
+### CycloneDX 1.7
+
+`--cdx-version 1.7` sets `specVersion` to `1.7` on `cyclonedx` and `vex` output (the default
+stays `1.6`). Ward builds one document body for both versions, which validates against the
+official 1.6 and 1.7 JSON schemas; it uses none of the 1.7-only additions (citations,
+attribution, the cryptography registry), so the switch only changes the declared version.
+The version is applied before signing, so signed output stays verifiable.
+
+### SPDX 3.0.1
+
+`--format spdx3` writes an SPDX 3.0.1 JSON-LD graph validated against the official schema.
+It contains the creation info (author, tool, timestamp), an `SpdxDocument` with a CC0-1.0 data
+license, one `software_Package` per component (PURL, version, SHA-hashes, supplier) plus the
+described product, a `dependsOn` relationship per element with dependencies, and one
+`hasDeclaredLicense` relationship per known license (each license is its own SPDX expression,
+not joined). Limits: only the Core, Software and SimpleLicensing profiles are produced (no
+Build, Security, AI or Dataset); `ward lint-sbom` still reads CycloneDX only; the JSON-LD
+graph has not been checked against the SPDX SHACL shapes, only the JSON schema; and the
+vulnerability data stays in the VEX formats. `--sbom-sign-key` does not apply to it.
+
+### Scoring an existing SBOM
+
+`ward lint-sbom FILE` evaluates any CycloneDX JSON SBOM (not only ones Ward produced)
+against every profile, or the ones you pass with `--sbom-profile`, and prints a per-profile
+score (checks passed out of total) with the reason for each failure. It exits 0 unless you
+pass `--strict`, which exits 1 when any evaluated check fails. The score counts checks, not
+components: a profile with 8 checks and 2 failures scores 75% however many components are
+affected. Ward's own scans typically fail the BSI SHA-512 check, because most lockfiles only
+carry SHA-256 or weaker hashes and Ward does not download packages to compute SHA-512.
+
+## VEX and signatures
+
+**VEX.** `--format vex` writes a CycloneDX 1.6 VEX document containing only the
+vulnerability findings (analysis state, severity, CVSS, KEV/EPSS properties). It points
+to the SBOM through `externalReferences` (`urn:cdx:<serial>/<version>`), so the SBOM stays
+an immutable inventory of one software version, as BSI TR-03183-2 expects. Each scan
+produces its own serial number: render the SBOM and the VEX from the **same scan**
+(for example `ward scan … && ward report --last --format vex`) so the link matches.
+
+**OpenVEX.** `--format openvex` (or an `.openvex.json` output path) writes an OpenVEX
+v0.2.0 document: one statement per vulnerability and status, with `under_investigation`,
+`affected` (with an `action_statement`), `not_affected` (with an `impact_statement`) or
+`fixed`. It is not signed by Ward; sign it with your own tooling if you need to.
+
+**CSAF.** `--format csaf-vex` (or a `.csaf.json` path) writes a CSAF 2.0 `csaf_vex`
+document that validates against the official OASIS JSON schema. Products are identified by
+PURL, one vulnerability entry is emitted per CVE (or OSV/EUVD id when no CVE exists), and each
+status maps to `known_affected` (with a remediation), `known_not_affected` (with an impact
+threat), `fixed` or `under_investigation`. The `publisher` is taken from `--sbom-supplier` or
+`--sbom-author`; without either it is `unspecified` with the namespace `urn:ward:unspecified`,
+so set one before publishing. Ward neither signs CSAF files (CSAF uses detached OpenPGP
+signatures) nor submits them to any platform, and it does not populate CVSS `scores` because
+it keeps the base score, not the full vector.
+
+**Consuming VEX.** `ward scan --vex-file FILE` (repeatable) reads an OpenVEX or CycloneDX
+VEX file and removes findings it marks `not_affected` (or CycloneDX `false_positive`) for the
+**exact component PURL**, ignoring qualifiers. `affected`, `fixed` and `under_investigation`
+statements never suppress anything. Each suppression is added to the scan warnings and a
+count is printed on stderr, so `--fail-on` and every output reflect the VEX while the
+decision stays auditable. A statement for another version of the same package does not match.
+
+**Signing.** `--sbom-sign-key` signs `cyclonedx` and `vex` output with an Ed25519 key,
+using a JSF `signature` object over the RFC 8785 canonical form of the document. Generate
+a key with OpenSSL 3 (the LibreSSL shipped with macOS does not support Ed25519):
+
+```sh
+openssl genpkey -algorithm ed25519 -out key.pem
+openssl pkey -in key.pem -pubout -out pub.pem
+```
+
+`ward verify-sbom FILE` checks the signature against the key embedded in the document,
+which proves **integrity only**. Pass `--public-key pub.pem` to also confirm **who**
+signed it. Ward does not manage keys; protect `key.pem` or supply it through a secret.
 
 ## Frequently Asked Questions (FAQ)
 
@@ -211,6 +387,11 @@ BSI TR-03183-2 field handling notes:
 - **Container image version**: Container scans populate `metadata.component.version`
   from the image tag, OCI annotations, or manifest digest (falling back to
   `/etc/os-release` `VERSION_ID` when present).
+
+### How do I check an SBOM against a country's requirements?
+Run `ward scan . --format cyclonedx --sbom-profile <profile>` (repeat the flag for several
+profiles). See [SBOM compliance profiles](#sbom-compliance-profiles) for what each profile
+checks and which fields Ward cannot yet express.
 
 ### How does Ward prevent false negatives when OSV is down?
 If an OSV `querybatch` or advisory hydration request fails, affected components
@@ -262,6 +443,13 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
+
+Parser conformance uses golden files under `crates/core/tests/golden/<case>/`. After an
+intentional parser change, regenerate them with
+`WARD_UPDATE_GOLDEN=1 cargo test -p ward-core --test parsers` and review the diff: they pin
+current behavior and are not an independent oracle. The same suite fuzzes every parser with
+mutated and pathological input. To check throughput and scaling, run
+`cargo run --release -p ward-core --example bench_parsers`.
 
 See [contributing.md](contributing.md) for contribution guidelines,
 [code_of_conduct.md](code_of_conduct.md) for community expectations,

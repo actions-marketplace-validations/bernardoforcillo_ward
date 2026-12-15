@@ -1,5 +1,6 @@
 //! Shared logic for dependency vulnerability scanning in the `ward` workspace.
 
+pub mod bundle;
 pub mod cache;
 pub mod epss;
 pub mod error;
@@ -15,6 +16,7 @@ pub mod pipeline;
 pub mod providers;
 pub mod report;
 pub mod sbom;
+pub mod vexfile;
 pub mod workspace;
 
 use crate::cache::Cache;

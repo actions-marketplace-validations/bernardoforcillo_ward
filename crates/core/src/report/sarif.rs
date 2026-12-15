@@ -27,7 +27,7 @@ fn sarif_level(m: &VulnMatch) -> &'static str {
 }
 
 fn security_severity_score(m: &VulnMatch) -> String {
-    if let Some(score) = m.cvss_v3 {
+    if let Some(score) = m.max_cvss() {
         return format!("{score:.1}");
     }
     if m.in_kev {
@@ -132,6 +132,7 @@ fn build_sarif_document(entries: &[(&str, &VulnMatch)]) -> Value {
                 "purl": m.purl,
                 "severity": m.severity,
                 "cvss_v3": m.cvss_v3,
+                "cvss_v4": m.cvss_v4,
                 "epss": m.epss,
                 "epss_percentile": m.epss_percentile,
                 "euvd_id": m.euvd_id,

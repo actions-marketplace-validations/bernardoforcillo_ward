@@ -8,6 +8,27 @@ use ward_core::sbom::Profile;
 
 use crate::guide;
 
+/// CycloneDX specification version for `cyclonedx` and `vex` output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum CdxVersionArg {
+    /// CycloneDX 1.6 (default).
+    #[value(name = "1.6")]
+    V16,
+    /// CycloneDX 1.7 (ECMA-424 2nd edition).
+    #[value(name = "1.7")]
+    V17,
+}
+
+impl CdxVersionArg {
+    /// The `specVersion` string for this version.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::V16 => "1.6",
+            Self::V17 => "1.7",
+        }
+    }
+}
+
 /// CLI output format flag values.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum FormatArg {
@@ -15,7 +36,10 @@ pub enum FormatArg {
     Json,
     Cyclonedx,
     Spdx,
+    Spdx3,
     Vex,
+    Openvex,
+    CsafVex,
     Sarif,
     Markdown,
 }
@@ -27,7 +51,10 @@ impl From<FormatArg> for OutputFormat {
             FormatArg::Json => Self::Json,
             FormatArg::Cyclonedx => Self::Cyclonedx,
             FormatArg::Spdx => Self::Spdx,
+            FormatArg::Spdx3 => Self::Spdx3,
             FormatArg::Vex => Self::Vex,
+            FormatArg::Openvex => Self::Openvex,
+            FormatArg::CsafVex => Self::CsafVex,
             FormatArg::Sarif => Self::Sarif,
             FormatArg::Markdown => Self::Markdown,
         }
@@ -39,6 +66,8 @@ impl From<FormatArg> for OutputFormat {
 pub enum FailOnArg {
     None,
     Kev,
+    /// Fail only when a KEV finding is past its CISA remediation due date.
+    KevOverdue,
     Critical,
     High,
 }
@@ -48,6 +77,7 @@ impl From<FailOnArg> for FailOn {
         match value {
             FailOnArg::None => Self::None,
             FailOnArg::Kev => Self::Kev,
+            FailOnArg::KevOverdue => Self::KevOverdue,
             FailOnArg::Critical => Self::Critical,
             FailOnArg::High => Self::High,
         }
@@ -128,6 +158,8 @@ pub enum Commands {
     /// Verify the Ed25519 (JSF) signature of a CycloneDX SBOM or VEX file.
     #[command(name = "verify-sbom")]
     VerifySbom(VerifyArgs),
+    /// Score an existing CycloneDX SBOM against the compliance profiles.
+    LintSbom(LintArgs),
 }
 
 /// Arguments for `ward scan`.
@@ -187,6 +219,20 @@ pub struct ScanArgs {
     #[arg(long = "sbom-sign-key")]
     pub sbom_sign_key: Option<PathBuf>,
 
+    /// Apply VEX statements (OpenVEX or CycloneDX VEX; repeatable). Findings marked
+    /// `not_affected` for the exact component PURL are removed and logged as warnings.
+    #[arg(long = "vex-file")]
+    pub vex_file: Vec<PathBuf>,
+
+    /// CycloneDX `specVersion` for `--format cyclonedx` and `vex` (default 1.6).
+    #[arg(long = "cdx-version", value_enum, default_value_t = CdxVersionArg::V16)]
+    pub cdx_version: CdxVersionArg,
+
+    /// Write an evidence bundle to DIR: SBOM (CycloneDX and SPDX 3.0.1), VEX (CycloneDX and CSAF)
+    /// and a `manifest.json` with the SHA-256 of each file. CycloneDX files are signed when a key is set.
+    #[arg(long)]
+    pub bundle: Option<PathBuf>,
+
     /// Suppress non-essential output.
     #[arg(long)]
     pub quiet: bool,
@@ -222,6 +268,25 @@ pub struct ReportArgs {
     /// Sign CycloneDX/VEX output with this Ed25519 PKCS#8 PEM private key (or `WARD_SBOM_SIGN_KEY`).
     #[arg(long = "sbom-sign-key")]
     pub sbom_sign_key: Option<PathBuf>,
+
+    /// CycloneDX `specVersion` for `--format cyclonedx` and `vex` (default 1.6).
+    #[arg(long = "cdx-version", value_enum, default_value_t = CdxVersionArg::V16)]
+    pub cdx_version: CdxVersionArg,
+}
+
+/// Arguments for `ward lint-sbom`.
+#[derive(Debug, Args)]
+pub struct LintArgs {
+    /// CycloneDX JSON SBOM to evaluate.
+    pub file: PathBuf,
+
+    /// Profile to evaluate (repeatable; default: all profiles).
+    #[arg(long = "sbom-profile", value_enum)]
+    pub sbom_profile: Vec<ProfileArg>,
+
+    /// Exit 1 when any evaluated check fails.
+    #[arg(long)]
+    pub strict: bool,
 }
 
 /// Arguments for `ward verify-sbom`.

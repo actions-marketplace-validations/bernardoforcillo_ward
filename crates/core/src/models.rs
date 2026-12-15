@@ -18,8 +18,14 @@ pub enum OutputFormat {
     Cyclonedx,
     /// SPDX 2.3 JSON SBOM.
     Spdx,
+    /// SPDX 3.0.1 JSON-LD SBOM.
+    Spdx3,
     /// CycloneDX 1.6 VEX document (vulnerabilities only, linked to the SBOM).
     Vex,
+    /// OpenVEX v0.2.0 document.
+    Openvex,
+    /// CSAF 2.0 `csaf_vex` advisory document.
+    CsafVex,
     /// SARIF 2.1.0 JSON for GitHub Code Scanning and GitLab Security.
     Sarif,
     /// Markdown report suitable for PR/MR comments.
@@ -34,7 +40,10 @@ impl OutputFormat {
             Self::Json => "json",
             Self::Cyclonedx => "cyclonedx",
             Self::Spdx => "spdx",
+            Self::Spdx3 => "spdx3",
             Self::Vex => "vex",
+            Self::Openvex => "openvex",
+            Self::CsafVex => "csaf-vex",
             Self::Sarif => "sarif",
             Self::Markdown => "markdown",
         }
@@ -49,6 +58,9 @@ pub enum FailOn {
     None,
     /// Fail when any match is listed in CISA KEV.
     Kev,
+    /// Fail when any match is in CISA KEV and its federal remediation due date has passed.
+    #[serde(rename = "kev-overdue")]
+    KevOverdue,
     /// Fail when any match has CRITICAL severity.
     Critical,
     /// Fail when any match has HIGH or CRITICAL severity.
@@ -61,6 +73,7 @@ impl FailOn {
         match self {
             Self::None => "none",
             Self::Kev => "kev",
+            Self::KevOverdue => "kev-overdue",
             Self::Critical => "critical",
             Self::High => "high",
         }
@@ -219,6 +232,9 @@ pub struct VulnMatch {
     /// CVSS v3 base score, if available.
     #[serde(default)]
     pub cvss_v3: Option<f64>,
+    /// CVSS v4.0 base score, if the advisory carries a `CVSS:4.0/…` vector.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cvss_v4: Option<f64>,
     /// Optional EPSS exploit probability (`0.0..=1.0`).
     #[serde(default)]
     pub epss: Option<f64>,
@@ -234,6 +250,9 @@ pub struct VulnMatch {
     /// Whether this CVE appears in the CISA KEV catalog.
     #[serde(default)]
     pub in_kev: bool,
+    /// CISA KEV federal remediation due date, if applicable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kev_due_date: Option<DateTime<Utc>>,
     /// Date added to CISA KEV, if applicable.
     #[serde(default)]
     pub kev_added_at: Option<DateTime<Utc>>,
@@ -259,6 +278,14 @@ impl VulnMatch {
     /// in either CISA KEV or ENISA EUVD.
     pub fn is_exploited(&self) -> bool {
         self.in_kev || self.in_euvd_kev
+    }
+
+    /// Highest known CVSS base score across v3 and v4.0, if any.
+    pub fn max_cvss(&self) -> Option<f64> {
+        match (self.cvss_v3, self.cvss_v4) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        }
     }
 }
 
@@ -364,6 +391,12 @@ impl ScanResult {
         match threshold {
             FailOn::None => false,
             FailOn::Kev => self.matches.iter().any(VulnMatch::is_exploited),
+            FailOn::KevOverdue => {
+                let now = Utc::now();
+                self.matches
+                    .iter()
+                    .any(|m| m.in_kev && m.kev_due_date.is_some_and(|due| due < now))
+            }
             FailOn::Critical | FailOn::High => {
                 let cutoff = if threshold == FailOn::Critical { 4 } else { 3 };
                 self.matches.iter().any(|m| {
@@ -377,7 +410,7 @@ impl ScanResult {
                         Some("HIGH") => 3,
                         Some("MEDIUM" | "MODERATE") => 2,
                         Some("LOW") => 1,
-                        _ => match m.cvss_v3 {
+                        _ => match m.max_cvss() {
                             Some(s) if s >= 9.0 => 4,
                             Some(s) if s >= 7.0 => 3,
                             Some(s) if s >= 4.0 => 2,
@@ -424,4 +457,40 @@ pub struct KevEntry {
     /// Additional notes.
     #[serde(default)]
     pub notes: Option<String>,
+}
+
+#[cfg(test)]
+mod kev_overdue_tests {
+    use super::*;
+
+    fn result_with(due: Option<DateTime<Utc>>, in_kev: bool) -> ScanResult {
+        let m: VulnMatch = serde_json::from_value(serde_json::json!({
+            "purl": "pkg:cargo/a@1.0.0",
+            "in_kev": in_kev,
+            "kev_due_date": due,
+            "status": "open",
+        }))
+        .expect("match");
+        ScanResult {
+            target: ".".into(),
+            scanned_at: Utc::now(),
+            sbom: SbomDocument::default(),
+            matches: vec![m],
+            skipped_components: vec![],
+            unverified_components: vec![],
+            warnings: vec![],
+        }
+    }
+
+    #[test]
+    fn kev_overdue_fails_only_when_due_date_has_passed() {
+        let past = Utc::now() - chrono::Duration::days(3);
+        let future = Utc::now() + chrono::Duration::days(3);
+        assert!(result_with(Some(past), true).fails(FailOn::KevOverdue));
+        assert!(!result_with(Some(future), true).fails(FailOn::KevOverdue));
+        assert!(!result_with(None, true).fails(FailOn::KevOverdue));
+        assert!(!result_with(Some(past), false).fails(FailOn::KevOverdue));
+        // Plain `kev` still fails on a not-yet-due finding.
+        assert!(result_with(Some(future), true).fails(FailOn::Kev));
+    }
 }

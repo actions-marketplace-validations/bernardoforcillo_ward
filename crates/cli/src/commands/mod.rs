@@ -2,6 +2,7 @@
 
 pub mod doctor;
 pub mod kev;
+pub mod lint;
 pub mod report;
 pub mod scan;
 pub mod verify;
@@ -37,6 +38,23 @@ pub fn is_signable(format: ward_core::models::OutputFormat) -> bool {
     matches!(format, OutputFormat::Cyclonedx | OutputFormat::Vex)
 }
 
+/// Rewrite the CycloneDX `specVersion` of `payload` (only for CycloneDX/VEX output, and only when
+/// it differs from the 1.6 Ward emits). The document body is compatible between 1.6 and 1.7.
+/// Must run before signing, because the signature covers the document.
+pub fn apply_cdx_version(
+    payload: String,
+    format: ward_core::models::OutputFormat,
+    version: crate::cli::CdxVersionArg,
+) -> Result<String, String> {
+    if !is_signable(format) || version == crate::cli::CdxVersionArg::V16 {
+        return Ok(payload);
+    }
+    let mut doc: serde_json::Value =
+        serde_json::from_str(&payload).map_err(|e| format!("cannot retarget version: {e}"))?;
+    doc["specVersion"] = serde_json::json!(version.as_str());
+    serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())
+}
+
 /// Sign `payload` when a key is configured and the format supports it; otherwise pass it through.
 pub fn sign_payload(
     payload: String,
@@ -49,5 +67,30 @@ pub fn sign_payload(
                 .map_err(|e| e.to_string())
         }
         _ => Ok(payload),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::CdxVersionArg;
+    use ward_core::models::OutputFormat;
+
+    #[test]
+    fn cdx_version_only_rewrites_cyclonedx_family_when_requested() {
+        let doc = r#"{"bomFormat":"CycloneDX","specVersion":"1.6"}"#.to_string();
+        let v17 = apply_cdx_version(doc.clone(), OutputFormat::Cyclonedx, CdxVersionArg::V17)
+            .expect("retarget");
+        assert!(v17.contains("\"specVersion\": \"1.7\""));
+        // Default leaves the payload byte-for-byte untouched.
+        assert_eq!(
+            apply_cdx_version(doc.clone(), OutputFormat::Cyclonedx, CdxVersionArg::V16).unwrap(),
+            doc
+        );
+        // Non-CycloneDX formats are never touched.
+        assert_eq!(
+            apply_cdx_version(doc.clone(), OutputFormat::Spdx, CdxVersionArg::V17).unwrap(),
+            doc
+        );
     }
 }

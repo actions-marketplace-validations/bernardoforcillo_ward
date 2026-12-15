@@ -5,6 +5,12 @@ All notable changes to this project will be documented here.
 ## Unreleased
 
 ### Fixed
+- **CycloneDX output was schema-invalid in two cases** (found by validating against the official
+  schema): the generator entry in `metadata.tools` lacked the required `type`, and licenses such
+  as Cargo's `MIT/Apache-2.0` were written as an invalid SPDX `id`. Dual licenses are now
+  `expression`s (`MIT OR Apache-2.0`), known SPDX ids are canonicalized, and anything else becomes
+  a free-form `name`. Malformed hashes (wrong length or non-hex) are now left out of the SBOM
+  instead of invalidating it.
 - **Go binaries** are now read through the structured `BuildInfo` block (inline Go 1.18+ format,
   with a sentinel-delimited fallback) instead of a raw byte scan. `replace` directives yield the
   module that was actually compiled in, `(devel)` modules stay visible without a PURL, and the
@@ -17,6 +23,28 @@ All notable changes to this project will be documented here.
   **`pnpm-lock.yaml`** no longer lists a package twice; PyPI PURLs use dashes per the PURL spec.
 
 ### Added
+- **`--bundle DIR`** writes an evidence bundle from one scan: CycloneDX and SPDX 3.0.1 SBOMs,
+  CycloneDX and CSAF VEX, and a `manifest.json` with SHA-256 hashes (CycloneDX files are signed
+  when a key is set). Adds a direct `sha2` dependency (already in the lockfile transitively).
+- **`--cdx-version {1.6,1.7}`** declares CycloneDX 1.7 on `cyclonedx` and `vex` output
+  (default stays 1.6); output validates against both official schemas and is applied before signing.
+- **CVSS v4.0**: `CVSS:4.0/…` vectors from OSV are now scored (new `cvss_v4` field, shown in the
+  table, SARIF and VEX). Severity and `--fail-on` use the higher of the v3 and v4 scores, so
+  advisories that only carry a v4 vector are no longer reported with unknown severity.
+- **OpenVEX** output (`--format openvex`, `.openvex.json`) and **`--vex-file`** input: findings an
+  OpenVEX or CycloneDX VEX marks `not_affected` for the exact PURL are suppressed and logged.
+- **`--fail-on kev-overdue`** fails only when a CISA KEV finding is past its remediation due date;
+  the due date is now kept per finding (`kev_due_date`), shown in the table with an `OVERDUE`
+  marker and exported as the `ward:kev-due-date` VEX property.
+- **`ward lint-sbom FILE`**: scores an existing CycloneDX SBOM against the compliance profiles
+  (passed checks out of total per profile, with the failing reasons); `--strict` exits 1 on gaps.
+- **SPDX 3.0.1** JSON-LD output (`--format spdx3`, `.spdx3.json`; Core, Software and
+  SimpleLicensing profiles), the SPDX version BSI TR-03183-2 v2.1.0 accepts. Validated against the
+  official JSON schema.
+- **CSAF 2.0 VEX** output (`--format csaf-vex`, `.csaf.json`), validated against the official
+  OASIS schema; BSI TR-03183-2 recommends CSAF for distributing vulnerability information.
+- **BSI profile** now also checks for a SHA-512 hash per component (previously any hash) and
+  warns when an input SBOM embeds vulnerability data, which TR-03183-2 forbids.
 - **Installed packages in container images**: Python `*.dist-info/METADATA` and npm
   `node_modules/**/package.json` are reported alongside lockfile and OS-package data.
 - **Parser quality gates**: golden-file conformance tests for 12 ecosystems

@@ -8,7 +8,7 @@ use ward_core::report::format_payload;
 use ward_core::sbom::bsi_compliance_warnings;
 
 use crate::cli::ReportArgs;
-use crate::commands::{exit_with, is_signable, load_sign_key, sign_payload};
+use crate::commands::{apply_cdx_version, exit_with, is_signable, load_sign_key, sign_payload};
 use crate::{guide, render};
 
 /// Execute `ward report`.
@@ -43,7 +43,9 @@ pub fn run(args: ReportArgs) -> ExitCode {
     } else {
         match format_payload(&result, format) {
             Ok(payload) => {
-                let payload = match sign_payload(payload, format, sign_key.as_deref()) {
+                let payload = match apply_cdx_version(payload, format, args.cdx_version)
+                    .and_then(|p| sign_payload(p, format, sign_key.as_deref()))
+                {
                     Ok(p) => p,
                     Err(msg) => return exit_with(2, Some(&msg)),
                 };

@@ -15,15 +15,23 @@ inputs:
     required: false
     default: "false"
   format:
-    description: "Output format: table, json, cyclonedx, spdx, vex, sarif, or markdown."
+    description: "Output format: table, json, cyclonedx, spdx, spdx3, vex, openvex, csaf-vex, sarif, or markdown."
     required: false
     default: "table"
   output:
     description: "Optional file path to write the formatted output."
     required: false
     default: ""
+  bundle:
+    description: "Optional directory for an evidence bundle (SBOM, VEX, manifest)."
+    required: false
+    default: ""
+  cdx-version:
+    description: "CycloneDX specVersion for cyclonedx and vex output: 1.6 or 1.7."
+    required: false
+    default: "1.6"
   fail-on:
-    description: "Fail the workflow when threshold is met: none, kev, critical, or high."
+    description: "Fail the workflow when threshold is met: none, kev, kev-overdue, critical, or high."
     required: false
     default: "kev"
   allow-partial:
@@ -57,6 +65,8 @@ runs:
     INPUT_FORMAT: ${{ inputs.format }}
     INPUT_OUTPUT: ${{ inputs.output }}
     INPUT_FAIL_ON: ${{ inputs.fail-on }}
+    INPUT_CDX_VERSION: ${{ inputs.cdx-version }}
+    INPUT_BUNDLE: ${{ inputs.bundle }}
     INPUT_ALLOW_PARTIAL: ${{ inputs.allow-partial }}
     INPUT_ENRICH: ${{ inputs.enrich }}
     WARD_SBOM_SIGN_KEY: ${{ inputs.sbom-sign-key }}

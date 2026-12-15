@@ -15,8 +15,9 @@ use ward_core::sbom::{Profile, bsi_compliance_warnings, compliance_warnings};
 use ward_core::workspace::{WorkspaceScanResult, run_workspace_scan};
 use ward_core::{ScanOptions, run_scan};
 
+use crate::cli::CdxVersionArg;
 use crate::cli::{FormatArg, ScanArgs};
-use crate::commands::{exit_with, is_signable, load_sign_key, sign_payload};
+use crate::commands::{apply_cdx_version, exit_with, is_signable, load_sign_key, sign_payload};
 use crate::{guide, render};
 
 enum ScanOutcome {
@@ -57,6 +58,13 @@ impl ScanOutcome {
         match self {
             Self::Single(res) => write_output(res, fmt, path),
             Self::Workspace(ws) => write_workspace_output(ws, fmt, path),
+        }
+    }
+
+    fn apply_vex(&mut self, vex: &ward_core::vexfile::VexInput) -> usize {
+        match self {
+            Self::Single(res) => vex.apply(res),
+            Self::Workspace(ws) => vex.apply_workspace(ws),
         }
     }
 
@@ -126,13 +134,13 @@ fn resolve_output_format(
 ) -> Result<OutputFormat, String> {
     match (explicit, output) {
         (Some(FormatArg::Table), Some(_)) => Err(
-            "Cannot write `--format table` to `--output`. Pass `--format {json,cyclonedx,spdx,sarif,markdown}` or omit `--format` to infer it from the file extension."
+            "Cannot write `--format table` to `--output`. Pass `--format {json,cyclonedx,spdx,spdx3,vex,openvex,csaf-vex,sarif,markdown}` or omit `--format` to infer it from the file extension."
                 .to_string(),
         ),
         (Some(fmt), _) => Ok(fmt.into()),
         (None, Some(path)) => infer_format_from_path(path).ok_or_else(|| {
             format!(
-                "Cannot infer output format from '{}'. Pass `--format {{json,cyclonedx,spdx,sarif,markdown}}` or use a recognized extension (.json, .cdx.json, .spdx.json, .sarif, .md).",
+                "Cannot infer output format from '{}'. Pass `--format {{json,cyclonedx,spdx,spdx3,vex,openvex,csaf-vex,sarif,markdown}}` or use a recognized extension (.json, .cdx.json, .spdx.json, .spdx3.json, .vex.json, .openvex.json, .csaf.json, .sarif, .md).",
                 path.display()
             )
         }),
@@ -199,6 +207,7 @@ pub fn run(args: ScanArgs) -> ExitCode {
             url: env_or_arg(args.sbom_supplier_url.as_deref(), "WARD_SBOM_SUPPLIER_URL"),
         });
 
+    let opts_target = args.target.clone();
     let opts = ScanOptions {
         target: args.target,
         enrich: args.enrich.into(),
@@ -224,6 +233,31 @@ pub fn run(args: ScanArgs) -> ExitCode {
         }
     };
 
+    let mut outcome = outcome;
+    for path in &args.vex_file {
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) => {
+                return exit_with(
+                    2,
+                    Some(&format!("cannot read VEX file '{}': {e}", path.display())),
+                );
+            }
+        };
+        let vex = match ward_core::vexfile::VexInput::parse(&text) {
+            Ok(v) => v,
+            Err(e) => return exit_with(2, Some(&format!("{}: {e}", path.display()))),
+        };
+        let suppressed = outcome.apply_vex(&vex);
+        if !args.quiet {
+            eprintln!(
+                "ward: VEX {} — {suppressed} finding(s) suppressed ({} not_affected statement(s)).",
+                path.display(),
+                vex.len()
+            );
+        }
+    }
+
     if let Err(err) = outcome.save_to_cache(&cache) {
         return exit_with(2, Some(&err.to_string()));
     }
@@ -233,10 +267,12 @@ pub fn run(args: ScanArgs) -> ExitCode {
             outcome.print_table();
         }
     } else if let Some(path) = args.output {
-        if signed {
+        let retarget = args.cdx_version != CdxVersionArg::V16 && is_signable(format);
+        if signed || retarget {
             let written = outcome
                 .format_payload(format)
                 .map_err(|e| e.to_string())
+                .and_then(|payload| apply_cdx_version(payload, format, args.cdx_version))
                 .and_then(|payload| sign_payload(payload, format, sign_key.as_deref()))
                 .and_then(|payload| {
                     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -256,7 +292,9 @@ pub fn run(args: ScanArgs) -> ExitCode {
     } else {
         match outcome.format_payload(format) {
             Ok(payload) => {
-                let payload = match sign_payload(payload, format, sign_key.as_deref()) {
+                let payload = match apply_cdx_version(payload, format, args.cdx_version)
+                    .and_then(|p| sign_payload(p, format, sign_key.as_deref()))
+                {
                     Ok(p) => p,
                     Err(msg) => return exit_with(2, Some(&msg)),
                 };
@@ -265,6 +303,38 @@ pub fn run(args: ScanArgs) -> ExitCode {
                 }
             }
             Err(err) => return exit_with(2, Some(&err.to_string())),
+        }
+    }
+
+    if let Some(dir) = &args.bundle {
+        let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+        for (name, fmt) in [
+            ("sbom.cdx.json", OutputFormat::Cyclonedx),
+            ("sbom.spdx3.json", OutputFormat::Spdx3),
+            ("vex.cdx.json", OutputFormat::Vex),
+            ("vex.csaf.json", OutputFormat::CsafVex),
+        ] {
+            let payload = outcome
+                .format_payload(fmt)
+                .map_err(|e| e.to_string())
+                .and_then(|p| apply_cdx_version(p, fmt, args.cdx_version))
+                .and_then(|p| sign_payload(p, fmt, sign_key.as_deref()));
+            match payload {
+                Ok(p) => files.push((name.to_string(), p.into_bytes())),
+                Err(msg) => return exit_with(2, Some(&format!("bundle {name}: {msg}"))),
+            }
+        }
+        let generated_at = chrono::Utc::now().to_rfc3339();
+        if let Err(err) = ward_core::bundle::write_bundle(dir, &opts_target, &generated_at, &files)
+        {
+            return exit_with(2, Some(&format!("cannot write bundle: {err}")));
+        }
+        if !args.quiet {
+            eprintln!(
+                "ward: wrote evidence bundle ({} files + manifest.json) to {}",
+                files.len(),
+                dir.display()
+            );
         }
     }
 

@@ -17,5 +17,6 @@ fn main() -> ExitCode {
         Commands::Kev(args) => commands::kev::run(args),
         Commands::Report(args) => commands::report::run(args),
         Commands::VerifySbom(args) => commands::verify::run(args),
+        Commands::LintSbom(args) => commands::lint::run(args),
     }
 }

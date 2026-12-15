@@ -21,6 +21,14 @@ if [ -n "${INPUT_FAIL_ON:-}" ]; then
   set -- "$@" --fail-on "$INPUT_FAIL_ON"
 fi
 
+if [ -n "${INPUT_CDX_VERSION:-}" ]; then
+  set -- "$@" --cdx-version "$INPUT_CDX_VERSION"
+fi
+
+if [ -n "${INPUT_BUNDLE:-}" ]; then
+  set -- "$@" --bundle "$INPUT_BUNDLE"
+fi
+
 if [ "${INPUT_ALLOW_PARTIAL:-false}" = "true" ]; then
   set -- "$@" --allow-partial
 fi

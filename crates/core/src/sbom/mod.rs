@@ -6,8 +6,9 @@ pub mod native;
 pub mod purl;
 pub mod signature;
 pub mod spdx;
+pub mod spdx3;
 
-pub use compliance::{Check, Profile, compliance_warnings};
+pub use compliance::{Check, Profile, ProfileReport, compliance_warnings, profile_reports};
 pub use cyclonedx::{
     bsi_compliance_warnings, load_cyclonedx_file, normalize_component, parse_cyclonedx,
     serialize_cyclonedx,
@@ -15,3 +16,4 @@ pub use cyclonedx::{
 pub use native::{LockfileParser, NativeSbomScanner, SUPPORTED_LOCKFILES};
 pub use purl::{normalize_purl, synthesize_purl};
 pub use spdx::cyclonedx_to_spdx;
+pub use spdx3::serialize_spdx3;

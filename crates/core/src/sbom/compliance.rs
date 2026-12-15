@@ -15,6 +15,12 @@ pub enum Check {
     ComponentSupplier,
     /// Every component carries at least one cryptographic hash.
     ComponentHash,
+    /// Every component carries a SHA-512 hash (BSI TR-03183-2 requires SHA-512 of the
+    /// deployable component).
+    ComponentSha512,
+    /// The SBOM does not embed vulnerability data (BSI TR-03183-2: vulnerabilities belong in a
+    /// separate VEX/CSAF document).
+    NoEmbeddedVulnerabilities,
     /// Every component's supplier/manufacturer has a URL.
     ComponentSupplierUrl,
     /// The SBOM records the tool that generated it (name).
@@ -77,7 +83,8 @@ impl Profile {
             Self::Bsi => &[
                 Check::ComponentLicense,
                 Check::ComponentSupplier,
-                Check::ComponentHash,
+                Check::ComponentSha512,
+                Check::NoEmbeddedVulnerabilities,
                 Check::ComponentVersion,
                 Check::ComponentPurl,
                 Check::DocumentAuthor,
@@ -149,6 +156,24 @@ pub fn run_check(check: Check, document: &SbomDocument) -> Option<String> {
             count_failing(&|c| c.hashes.is_empty()),
             "have no cryptographic hash.",
         ),
+        Check::ComponentSha512 => component_gap(
+            count_failing(&|c| {
+                !c.hashes
+                    .keys()
+                    .any(|k| k.eq_ignore_ascii_case("SHA-512") || k.eq_ignore_ascii_case("SHA512"))
+            }),
+            "have no SHA-512 hash (BSI TR-03183-2 requires SHA-512 of the deployable component).",
+        ),
+        Check::NoEmbeddedVulnerabilities => document
+            .raw
+            .get("vulnerabilities")
+            .and_then(|v| v.as_array())
+            .is_some_and(|v| !v.is_empty())
+            .then(|| {
+                "SBOM embeds vulnerability data; BSI TR-03183-2 requires it in a separate \
+                 VEX/CSAF document (use --format vex)."
+                    .to_string()
+            }),
         Check::ComponentVersion => component_gap(
             count_failing(&|c| c.version.as_deref().is_none_or(|v| v.trim().is_empty())),
             "have no version.",
@@ -167,8 +192,8 @@ pub fn run_check(check: Check, document: &SbomDocument) -> Option<String> {
                 .to_string()
         }),
         Check::DocumentSignature => (!document.raw.contains_key("signature")).then(|| {
-            "SBOM is not digitally signed (Ward does not sign; sign the file externally, \
-             e.g. with cosign or a CycloneDX JSF signature)."
+            "SBOM is not digitally signed (use --sbom-sign-key, or sign the file externally, \
+             e.g. with cosign)."
                 .to_string()
         }),
         Check::ComponentPurl => component_gap(
@@ -201,6 +226,74 @@ pub fn run_check(check: Check, document: &SbomDocument) -> Option<String> {
                 .to_string()
         }),
     }
+}
+
+impl Profile {
+    /// Every supported profile, in a stable order.
+    pub const ALL: [Profile; 6] = [
+        Profile::Cra,
+        Profile::Bsi,
+        Profile::Ntia,
+        Profile::Cisa,
+        Profile::CertIn,
+        Profile::Acn,
+    ];
+
+    /// Short identifier matching the `--sbom-profile` value.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Cra => "cra",
+            Self::Bsi => "bsi",
+            Self::Ntia => "ntia",
+            Self::Cisa => "cisa",
+            Self::CertIn => "certin",
+            Self::Acn => "acn",
+        }
+    }
+}
+
+/// Outcome of running one profile against a document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileReport {
+    /// The profile that was evaluated.
+    pub profile: Profile,
+    /// Number of checks that passed.
+    pub passed: usize,
+    /// Total number of checks in the profile.
+    pub total: usize,
+    /// Messages of the failed checks.
+    pub failures: Vec<String>,
+}
+
+impl ProfileReport {
+    /// Percentage of checks passed (`100` for an empty profile).
+    pub fn score(&self) -> u32 {
+        (self.passed * 100)
+            .checked_div(self.total)
+            .and_then(|v| u32::try_from(v).ok())
+            .unwrap_or(100)
+    }
+}
+
+/// Evaluate each profile independently and report passed/total checks.
+pub fn profile_reports(document: &SbomDocument, profiles: &[Profile]) -> Vec<ProfileReport> {
+    profiles
+        .iter()
+        .map(|profile| {
+            let failures: Vec<String> = profile
+                .checks()
+                .iter()
+                .filter_map(|c| run_check(*c, document))
+                .collect();
+            let total = profile.checks().len();
+            ProfileReport {
+                profile: *profile,
+                passed: total - failures.len(),
+                total,
+                failures,
+            }
+        })
+        .collect()
 }
 
 /// Run every check of the given profiles, prefixing messages with the profile label.
@@ -314,5 +407,67 @@ mod lifecycle_signature_tests {
         assert_eq!(json["metadata"]["lifecycles"][0]["phase"], "post-build");
         let parsed = crate::sbom::parse_cyclonedx(json.as_object().expect("object"));
         assert_eq!(parsed.metadata.lifecycle.as_deref(), Some("post-build"));
+    }
+}
+
+#[cfg(test)]
+mod report_tests {
+    use super::*;
+
+    #[test]
+    fn profile_report_scores_passed_checks() {
+        let doc = SbomDocument::default();
+        let reports = profile_reports(&doc, &Profile::ALL);
+        assert_eq!(reports.len(), Profile::ALL.len());
+        for r in &reports {
+            assert_eq!(r.passed + r.failures.len(), r.total);
+            assert!(r.score() <= 100);
+        }
+        // An empty document still fails the document-level checks.
+        assert!(reports.iter().any(|r| r.score() < 100));
+    }
+
+    #[test]
+    fn keys_are_unique() {
+        let keys: std::collections::HashSet<_> = Profile::ALL.iter().map(|p| p.key()).collect();
+        assert_eq!(keys.len(), Profile::ALL.len());
+    }
+}
+
+#[cfg(test)]
+mod bsi_strict_tests {
+    use super::*;
+    use crate::models::Component;
+
+    fn component(name: &str) -> Component {
+        serde_json::from_value(serde_json::json!({ "name": name })).expect("component")
+    }
+
+    #[test]
+    fn sha512_check_rejects_sha256_only_components() {
+        let mut a = component("a");
+        a.hashes.insert("SHA-256".into(), "ab".into());
+        let mut b = component("b");
+        b.hashes.insert("SHA-512".into(), "cd".into());
+        let doc = SbomDocument {
+            components: vec![a, b],
+            ..SbomDocument::default()
+        };
+        let msg = run_check(Check::ComponentSha512, &doc).expect("a lacks sha-512");
+        assert!(msg.starts_with("1 of 2 component(s)"));
+    }
+
+    #[test]
+    fn embedded_vulnerabilities_are_flagged() {
+        let mut doc = SbomDocument::default();
+        assert!(run_check(Check::NoEmbeddedVulnerabilities, &doc).is_none());
+        doc.raw.insert(
+            "vulnerabilities".into(),
+            serde_json::json!([{ "id": "CVE-1" }]),
+        );
+        assert!(run_check(Check::NoEmbeddedVulnerabilities, &doc).is_some());
+        doc.raw
+            .insert("vulnerabilities".into(), serde_json::json!([]));
+        assert!(run_check(Check::NoEmbeddedVulnerabilities, &doc).is_none());
     }
 }

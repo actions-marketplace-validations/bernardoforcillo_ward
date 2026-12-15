@@ -424,3 +424,46 @@ fn completion_banner_shows_total_matches_and_bsi_warnings_on_cyclonedx() {
         "missing completion banner on stderr: {cdx_stderr}"
     );
 }
+
+#[test]
+fn lint_sbom_scores_profiles_and_strict_fails_on_gaps() {
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("bom.cdx.json");
+    fs::write(
+        &path,
+        json!({
+            "bomFormat": "CycloneDX",
+            "specVersion": "1.6",
+            "version": 1,
+            "metadata": { "component": { "type": "application", "name": "app", "version": "1.0.0" } },
+            "components": [{ "type": "library", "name": "left-pad", "version": "1.3.0",
+                             "purl": "pkg:npm/left-pad@1.3.0" }]
+        })
+        .to_string(),
+    )
+    .expect("write sbom");
+
+    let ok = Command::new(ward_bin())
+        .args(["lint-sbom"])
+        .arg(&path)
+        .output()
+        .expect("run lint-sbom");
+    assert!(ok.status.success());
+    let stdout = String::from_utf8_lossy(&ok.stdout);
+    assert!(stdout.contains("cra"), "{stdout}");
+    assert!(stdout.contains("checks"), "{stdout}");
+    assert!(stdout.contains("no SHA-512 hash"), "{stdout}");
+
+    let strict = Command::new(ward_bin())
+        .args(["lint-sbom", "--strict", "--sbom-profile", "bsi"])
+        .arg(&path)
+        .output()
+        .expect("run lint-sbom --strict");
+    assert_eq!(strict.status.code(), Some(1));
+
+    let missing = Command::new(ward_bin())
+        .args(["lint-sbom", "/definitely/not/here.json"])
+        .output()
+        .expect("run lint-sbom missing");
+    assert_eq!(missing.status.code(), Some(2));
+}

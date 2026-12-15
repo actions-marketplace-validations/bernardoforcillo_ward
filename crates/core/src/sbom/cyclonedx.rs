@@ -17,6 +17,70 @@ pub(crate) fn is_unknown_license(value: &str) -> bool {
     trimmed.is_empty() || trimmed.eq_ignore_ascii_case("NOASSERTION")
 }
 
+/// Whether `content` is a well-formed hex digest for `alg` (a malformed one would make the whole
+/// SBOM schema-invalid, so it is dropped instead of written).
+pub(crate) fn is_valid_hash(alg: &str, content: &str) -> bool {
+    let expected = match alg.to_ascii_uppercase().replace('-', "").as_str() {
+        "MD5" => Some(32),
+        "SHA1" => Some(40),
+        "SHA256" | "SHA3256" => Some(64),
+        "SHA384" | "SHA3384" => Some(96),
+        "SHA512" | "SHA3512" => Some(128),
+        _ => None,
+    };
+    content.bytes().all(|b| b.is_ascii_hexdigit())
+        && match expected {
+            Some(len) => content.len() == len,
+            None => matches!(content.len(), 32 | 40 | 64 | 96 | 128),
+        }
+}
+
+/// SPDX license identifiers (and exception ids) accepted by the CycloneDX schema.
+static SPDX_IDS: &str = include_str!("spdx_license_ids.txt");
+
+/// Canonical (correctly cased) SPDX id for `candidate`, if it is a known identifier.
+fn canonical_spdx_id(candidate: &str) -> Option<&'static str> {
+    static INDEX: std::sync::OnceLock<HashMap<String, &'static str>> = std::sync::OnceLock::new();
+    INDEX
+        .get_or_init(|| {
+            SPDX_IDS
+                .lines()
+                .map(|id| (id.to_ascii_lowercase(), id))
+                .collect()
+        })
+        .get(&candidate.to_ascii_lowercase())
+        .copied()
+}
+
+/// Normalize a declared license string into an SPDX-style expression.
+///
+/// Cargo writes dual licenses as `MIT/Apache-2.0`; SPDX expects `MIT OR Apache-2.0`.
+pub(crate) fn normalize_license_expression(license: &str) -> String {
+    let license = license.trim();
+    if license.contains('/') && !license.contains(char::is_whitespace) {
+        license.replace('/', " OR ")
+    } else {
+        license.to_string()
+    }
+}
+
+/// CycloneDX license entry: an `expression` for compound licenses, an `id` only for a known
+/// SPDX identifier, and a free-form `name` otherwise (an unknown `id` is schema-invalid).
+fn license_to_cdx(license: &str) -> Value {
+    let normalized = normalize_license_expression(license);
+    let compound = [" AND ", " OR ", " WITH "]
+        .iter()
+        .any(|op| normalized.contains(op))
+        || normalized.starts_with('(');
+    if compound {
+        json!({ "expression": normalized })
+    } else if let Some(id) = canonical_spdx_id(&normalized) {
+        json!({ "license": { "id": id } })
+    } else {
+        json!({ "license": { "name": normalized } })
+    }
+}
+
 fn licenses_from_cdx(raw: Option<&Value>) -> Vec<String> {
     let mut out = Vec::new();
     let Some(items) = raw.and_then(Value::as_array) else {
@@ -736,23 +800,18 @@ pub fn serialize_cyclonedx(document: &SbomDocument) -> Value {
                 .licenses
                 .iter()
                 .filter(|lic| !is_unknown_license(lic))
-                .map(|lic| {
-                    if lic.contains(" AND ") || lic.contains(" OR ") {
-                        json!({ "expression": lic })
-                    } else {
-                        json!({ "license": { "id": lic } })
-                    }
-                })
+                .map(|lic| license_to_cdx(lic))
                 .collect();
             if !lics.is_empty() {
                 item.insert("licenses".to_string(), Value::Array(lics));
             }
-            if !component.hashes.is_empty() {
-                let hashes: Vec<Value> = component
-                    .hashes
-                    .iter()
-                    .map(|(alg, content)| json!({ "alg": alg, "content": content }))
-                    .collect();
+            let hashes: Vec<Value> = component
+                .hashes
+                .iter()
+                .filter(|(alg, content)| is_valid_hash(alg, content))
+                .map(|(alg, content)| json!({ "alg": alg, "content": content }))
+                .collect();
+            if !hashes.is_empty() {
                 item.insert("hashes".to_string(), Value::Array(hashes));
             }
             let ext_refs = infer_external_references(component);
@@ -788,6 +847,7 @@ pub fn serialize_cyclonedx(document: &SbomDocument) -> Value {
         .iter()
         .map(|t| {
             let mut m = Map::new();
+            m.insert("type".to_string(), json!("application"));
             m.insert("name".to_string(), json!(t.name));
             if let Some(v) = &t.version {
                 m.insert("version".to_string(), json!(v));
@@ -834,4 +894,40 @@ pub fn serialize_cyclonedx(document: &SbomDocument) -> Value {
         "components": components,
         "dependencies": dependencies,
     })
+}
+
+#[cfg(test)]
+mod license_serialization_tests {
+    use super::*;
+
+    #[test]
+    fn malformed_hashes_are_rejected() {
+        assert!(is_valid_hash("SHA-256", &"a".repeat(64)));
+        assert!(is_valid_hash("SHA-512", &"F".repeat(128)));
+        assert!(!is_valid_hash("SHA-512", "000000"));
+        assert!(!is_valid_hash("SHA-512", &"a".repeat(130)));
+        assert!(!is_valid_hash("SHA-256", &"g".repeat(64)));
+        assert!(!is_valid_hash("SHA-256", &"a".repeat(128))); // right charset, wrong algorithm
+    }
+
+    #[test]
+    fn license_forms_follow_the_cyclonedx_schema() {
+        // Known SPDX id (case is canonicalized).
+        assert_eq!(license_to_cdx("mit"), json!({ "license": { "id": "MIT" } }));
+        // Cargo's slash notation becomes an OR expression.
+        assert_eq!(
+            license_to_cdx("MIT/Apache-2.0"),
+            json!({ "expression": "MIT OR Apache-2.0" })
+        );
+        // Compound expressions stay expressions.
+        assert_eq!(
+            license_to_cdx("(MIT OR Apache-2.0) AND BSD-3-Clause"),
+            json!({ "expression": "(MIT OR Apache-2.0) AND BSD-3-Clause" })
+        );
+        // Not a SPDX id: a free-form name, never an invalid `id`.
+        assert_eq!(
+            license_to_cdx("Custom Corp EULA"),
+            json!({ "license": { "name": "Custom Corp EULA" } })
+        );
+    }
 }

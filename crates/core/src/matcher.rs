@@ -35,25 +35,38 @@ pub fn severity_from_cvss(score: f64) -> String {
     .to_string()
 }
 
-fn parse_cvss_score(raw: &Value) -> Option<f64> {
+/// Which CVSS generation a score came from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CvssGen {
+    V3,
+    V4,
+}
+
+fn parse_cvss_score(raw: &Value) -> Option<(f64, CvssGen)> {
     if let Some(num) = raw.as_f64() {
-        return Some(num);
+        return Some((num, CvssGen::V3));
     }
     let text = raw.as_str()?.trim();
     if let Ok(num) = text.parse::<f64>() {
-        return Some(num);
+        return Some((num, CvssGen::V3));
     }
     if text.starts_with("CVSS:3.")
         && let Ok(v3) = cvss::v3::Vector::from_str(text)
     {
-        return Some(v3.score().value());
+        return Some((v3.score().value(), CvssGen::V3));
+    }
+    if text.starts_with("CVSS:4.0")
+        && let Ok(v4) = cvss::v4::Vector::from_str(text)
+    {
+        return Some((v4.score().value(), CvssGen::V4));
     }
     None
 }
 
-fn extract_severity(vuln: &Value) -> (Option<String>, Option<f64>) {
+fn extract_severity(vuln: &Value) -> (Option<String>, Option<f64>, Option<f64>) {
     let mut severity: Option<String> = None;
-    let mut best_score: Option<f64> = None;
+    let mut best_v3: Option<f64> = None;
+    let mut best_v4: Option<f64> = None;
 
     if let Some(items) = vuln.get("severity").and_then(Value::as_array) {
         for item in items {
@@ -66,9 +79,13 @@ fn extract_severity(vuln: &Value) -> (Option<String>, Option<f64>) {
                 .unwrap_or("")
                 .to_ascii_uppercase();
             if typ.starts_with("CVSS")
-                && let Some(score) = obj.get("score").and_then(parse_cvss_score)
+                && let Some((score, generation)) = obj.get("score").and_then(parse_cvss_score)
             {
-                best_score = Some(match best_score {
+                let slot = match generation {
+                    CvssGen::V3 => &mut best_v3,
+                    CvssGen::V4 => &mut best_v4,
+                };
+                *slot = Some(match *slot {
                     Some(prev) if prev >= score => prev,
                     _ => score,
                 });
@@ -84,11 +101,15 @@ fn extract_severity(vuln: &Value) -> (Option<String>, Option<f64>) {
         severity = normalize_severity_label(sev);
     }
 
-    if let (Some(cvss), None) = (best_score, &severity) {
+    let best = match (best_v3, best_v4) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    };
+    if let (Some(cvss), None) = (best, &severity) {
         severity = Some(severity_from_cvss(cvss));
     }
 
-    (severity, best_score)
+    (severity, best_v3, best_v4)
 }
 
 /// Merge component PURLs, OSV advisories, and the CISA KEV index into deduplicated [`VulnMatch`] rows.
@@ -152,7 +173,7 @@ pub fn merge_matches(
                 }
             }
 
-            let (severity, cvss_v3) = extract_severity(vuln);
+            let (severity, cvss_v3, cvss_v4) = extract_severity(vuln);
             matches.push(VulnMatch {
                 purl: purl.clone(),
                 component_name: Some(component.name.clone()),
@@ -165,11 +186,13 @@ pub fn merge_matches(
                 cve_id,
                 severity,
                 cvss_v3,
+                cvss_v4,
                 epss: None,
                 epss_percentile: None,
                 euvd_id: None,
                 in_euvd_kev: false,
                 in_kev: kev.is_some(),
+                kev_due_date: kev.and_then(|k| k.due_date),
                 kev_added_at: kev.and_then(|k| k.date_added),
                 kev_ransomware: kev.and_then(|k| k.known_ransomware.clone()),
                 aliases,
@@ -184,4 +207,38 @@ pub fn merge_matches(
     }
 
     matches
+}
+
+#[cfg(test)]
+mod cvss_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn cvss_v4_vector_is_scored_when_no_v3_is_present() {
+        let vuln = json!({
+            "severity": [{
+                "type": "CVSS_V4",
+                "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"
+            }]
+        });
+        let (severity, v3, v4) = extract_severity(&vuln);
+        assert_eq!(v3, None);
+        assert_eq!(v4, Some(9.3));
+        assert_eq!(severity.as_deref(), Some("CRITICAL"));
+    }
+
+    #[test]
+    fn v3_and_v4_are_kept_separately_and_severity_uses_the_highest() {
+        let vuln = json!({
+            "severity": [
+                { "type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N" },
+                { "type": "CVSS_V4", "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N" }
+            ]
+        });
+        let (severity, v3, v4) = extract_severity(&vuln);
+        assert!(v3.is_some_and(|s| s < 6.0));
+        assert_eq!(v4, Some(9.3));
+        assert_eq!(severity.as_deref(), Some("CRITICAL"));
+    }
 }

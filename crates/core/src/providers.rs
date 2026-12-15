@@ -148,7 +148,7 @@ pub fn apply_euvd_record(m: &mut VulnMatch, rec: euvd::EuvdRecord) {
         m.cvss_v3 = rec.base_score;
     }
     if m.severity.is_none()
-        && let Some(score) = m.cvss_v3
+        && let Some(score) = m.max_cvss()
     {
         m.severity = Some(matcher::severity_from_cvss(score));
     }
@@ -167,7 +167,7 @@ impl MatchEnricher for NvdEnricher {
                 m.cvss_v3 = nvd::cvss_from_nvd(&payload);
             }
             if m.severity.is_none()
-                && let Some(score) = m.cvss_v3
+                && let Some(score) = m.max_cvss()
             {
                 m.severity = Some(matcher::severity_from_cvss(score));
             }

@@ -85,6 +85,17 @@ fn vulnerability(m: &VulnMatch, sbom: &SbomDocument) -> Value {
         v["ratings"][0]["score"] = json!(score);
         v["ratings"][0]["method"] = json!("CVSSv3");
     }
+    if let Some(score) = m.cvss_v4 {
+        let rating = json!({
+            "source": { "name": source },
+            "score": score,
+            "severity": rating_severity(m),
+            "method": "CVSSv4",
+        });
+        if let Some(ratings) = v["ratings"].as_array_mut() {
+            ratings.push(rating);
+        }
+    }
     if let Some(summary) = &m.summary {
         v["description"] = json!(summary);
     }
@@ -94,6 +105,11 @@ fn vulnerability(m: &VulnMatch, sbom: &SbomDocument) -> Value {
     }
     if m.in_kev {
         properties.push(json!({ "name": "ward:kev", "value": "true" }));
+    }
+    if let Some(due) = m.kev_due_date {
+        properties.push(
+            json!({ "name": "ward:kev-due-date", "value": due.format("%Y-%m-%d").to_string() }),
+        );
     }
     if let Some(epss) = m.epss {
         properties.push(json!({ "name": "ward:epss", "value": format!("{epss:.5}") }));
