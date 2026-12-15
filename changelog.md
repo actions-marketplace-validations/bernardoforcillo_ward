@@ -26,6 +26,10 @@ All notable changes to this project will be documented here.
   **`pnpm-lock.yaml`** no longer lists a package twice; PyPI PURLs use dashes per the PURL spec.
 
 ### Added
+- **`--hash-download`** (Action input `hash-download`): computes the SHA-512 BSI TR-03183-2
+  requires by downloading crates.io and Go-proxy archives (cached, size-capped by
+  `WARD_HASH_MAX_BYTES`, parallel). For crates.io the lockfile SHA-256 is cross-checked against the
+  download and a mismatch is refused with a warning.
 - **`--bundle DIR`** writes an evidence bundle from one scan: CycloneDX and SPDX 3.0.1 SBOMs,
   CycloneDX and CSAF VEX, and a `manifest.json` with SHA-256 hashes (CycloneDX files are signed
   when a key is set). Adds a direct `sha2` dependency (already in the lockfile transitively).

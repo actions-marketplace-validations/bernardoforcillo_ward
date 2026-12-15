@@ -5,6 +5,7 @@ pub mod cache;
 pub mod epss;
 pub mod error;
 pub mod euvd;
+pub mod hashfetch;
 pub mod http;
 pub mod kev;
 pub mod matcher;
@@ -39,6 +40,31 @@ pub struct ScanOptions {
     pub sbom_author: Option<SbomEntity>,
     /// Optional SBOM supplier/manufacturer metadata (BSI TR-03183-2).
     pub sbom_supplier: Option<SbomEntity>,
+    /// Download registry archives to compute missing SHA-512 hashes (crates.io, Go proxy).
+    pub hash_download: bool,
+}
+
+/// Compute missing SHA-512 hashes when `--hash-download` is on, recording problems as warnings.
+pub(crate) fn apply_hash_download(result: &mut ScanResult, opts: &ScanOptions, cache: &Cache) {
+    if !opts.hash_download {
+        return;
+    }
+    let report =
+        hashfetch::enrich_sha512(&mut result.sbom.components, cache, hashfetch::max_bytes());
+    if !report.failed.is_empty() {
+        result.warnings.push(format!(
+            "SHA-512 download failed for {} component(s), e.g. {}",
+            report.failed.len(),
+            report.failed[0]
+        ));
+    }
+    if !report.mismatched.is_empty() {
+        result.warnings.push(format!(
+            "{} crate archive(s) did not match the lockfile SHA-256 and were not hashed, e.g. {}",
+            report.mismatched.len(),
+            report.mismatched[0]
+        ));
+    }
 }
 
 /// Run a full native SBOM -> OSV -> CISA KEV scan using the default [`ScanPipeline`].
@@ -71,6 +97,7 @@ pub fn run_scan(opts: &ScanOptions, cache: &Cache) -> Result<ScanResult> {
     }
 
     let mut result = pipeline.execute(&opts.target)?;
+    apply_hash_download(&mut result, opts, cache);
     if opts.sbom_author.is_some() {
         result.sbom.metadata.author = opts.sbom_author.clone();
     }

@@ -1,6 +1,7 @@
 //! Local SQLite cache in WAL mode (`~/.ward/cache.db`).
 
 mod euvd;
+mod hashes;
 mod kev;
 mod osv;
 mod scans;
@@ -79,6 +80,12 @@ impl Cache {
                     cve_id TEXT PRIMARY KEY,
                     fetched_at TEXT NOT NULL,
                     record_json TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS artifact_hashes (
+                    purl TEXT PRIMARY KEY,
+                    fetched_at TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    sha512 TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS scans (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,

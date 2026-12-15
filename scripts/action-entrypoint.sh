@@ -29,6 +29,10 @@ if [ -n "${INPUT_BUNDLE:-}" ]; then
   set -- "$@" --bundle "$INPUT_BUNDLE"
 fi
 
+if [ "${INPUT_HASH_DOWNLOAD:-false}" = "true" ]; then
+  set -- "$@" --hash-download
+fi
+
 if [ "${INPUT_ALLOW_PARTIAL:-false}" = "true" ]; then
   set -- "$@" --allow-partial
 fi

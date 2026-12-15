@@ -22,6 +22,10 @@ inputs:
     description: "Optional file path to write the formatted output."
     required: false
     default: ""
+  hash-download:
+    description: "Download crates.io and Go-proxy archives to compute SHA-512 hashes (BSI TR-03183-2)."
+    required: false
+    default: "false"
   bundle:
     description: "Optional directory for an evidence bundle (SBOM, VEX, manifest)."
     required: false
@@ -67,6 +71,7 @@ runs:
     INPUT_FAIL_ON: ${{ inputs.fail-on }}
     INPUT_CDX_VERSION: ${{ inputs.cdx-version }}
     INPUT_BUNDLE: ${{ inputs.bundle }}
+    INPUT_HASH_DOWNLOAD: ${{ inputs.hash-download }}
     INPUT_ALLOW_PARTIAL: ${{ inputs.allow-partial }}
     INPUT_ENRICH: ${{ inputs.enrich }}
     WARD_SBOM_SIGN_KEY: ${{ inputs.sbom-sign-key }}

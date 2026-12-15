@@ -171,6 +171,7 @@ ward scan [TARGET]
   --sbom-sign-key PEM_FILE                 (or WARD_SBOM_SIGN_KEY = PEM contents)
   --cdx-version {1.6,1.7}                  (default: 1.6; cyclonedx and vex output)
   --bundle DIR                             (evidence bundle: SBOM + VEX + manifest)
+  --hash-download                          (compute SHA-512 from crates.io / Go proxy archives)
   --vex-file FILE                          (repeatable; OpenVEX or CycloneDX VEX)
   --quiet / --verbose
 
@@ -215,6 +216,7 @@ format.
 - **`WARD_SBOM_AUTHOR`** & **`WARD_SBOM_AUTHOR_EMAIL`**: default BSI TR-03183-2 SBOM creator/author metadata.
 - **`WARD_SBOM_SUPPLIER`** & **`WARD_SBOM_SUPPLIER_URL`**: default BSI TR-03183-2 product supplier/manufacturer metadata.
 - **`WARD_SBOM_SIGN_KEY`**: Ed25519 PKCS#8 PEM private key (the PEM text itself, not a path) used to sign CycloneDX/VEX output.
+- **`WARD_HASH_MAX_BYTES`**: per-archive size cap for `--hash-download` (default 64 MiB).
 - **`WARD_CONCURRENCY`**: parallel network workers (default `8`, range `1`–`64`).
 - **`NVD_API_KEY`**: optional NVD 2.0 API key for `--enrich nvd` or `--enrich all`.
 
@@ -286,6 +288,19 @@ executable, archive and structured properties. CERT-In's identifier format
 any PURL. The ACN one-level depth rule
 conflicts with the transitive coverage required elsewhere and is not modeled. Japan
 (METI) is not included because its guide could not be verified.
+
+### SHA-512 hashes (`--hash-download`)
+
+BSI TR-03183-2 requires a SHA-512 per component, but lockfiles mostly carry SHA-256 or nothing.
+With `--hash-download`, Ward downloads the package archive and hashes it. Supported: **crates.io**
+(`.crate`) and the **Go module proxy** (`.zip`); other ecosystems are left as they are (npm
+lockfiles usually carry SHA-512 already). Each archive is downloaded once and cached
+permanently in the local cache; downloads run in parallel and are capped by
+`WARD_HASH_MAX_BYTES` (default 64 MiB). For crates.io the lockfile's SHA-256 is compared with the
+download: a mismatch means the archive is not what the lockfile pinned, so Ward records no hash
+and warns. The Go `go.sum` hash is a directory hash and cannot be cross-checked. The scanned
+project's own root crate has no registry archive and stays without SHA-512. This is off by
+default because it adds network traffic.
 
 ### Evidence bundle
 

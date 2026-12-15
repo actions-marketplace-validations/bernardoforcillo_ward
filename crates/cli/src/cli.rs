@@ -233,6 +233,11 @@ pub struct ScanArgs {
     #[arg(long)]
     pub bundle: Option<PathBuf>,
 
+    /// Download crates.io and Go-proxy archives to compute the SHA-512 hashes BSI TR-03183-2
+    /// requires (cached; size cap `WARD_HASH_MAX_BYTES`, default 64 MiB).
+    #[arg(long = "hash-download")]
+    pub hash_download: bool,
+
     /// Suppress non-essential output.
     #[arg(long)]
     pub quiet: bool,

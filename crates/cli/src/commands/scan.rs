@@ -219,6 +219,7 @@ pub fn run(args: ScanArgs) -> ExitCode {
         enrich: args.enrich.into(),
         sbom_author,
         sbom_supplier,
+        hash_download: args.hash_download,
     };
 
     let outcome = if args.workspace {
