@@ -8,3 +8,19 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # The golden fixtures pin deliberately old, vulnerable versions so the parser
+  # and scanner tests have stable expected output. Never bump them.
+  - package-ecosystem: pip
+    directory: /crates/core/tests/golden/requirements
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    ignore:
+      - dependency-name: "*"
+  - package-ecosystem: maven
+    directory: /crates/core/tests/golden/maven-pom
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    ignore:
+      - dependency-name: "*"
