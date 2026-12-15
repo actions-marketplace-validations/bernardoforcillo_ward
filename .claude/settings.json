@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -n --arg m 'Docs check: if your changes this turn alter user-visible behavior (CLI flags or subcommands, output formats, supported ecosystems, environment variables, GitHub Action inputs, limits or known limitations), update readme.md and changelog.md in the same change. If nothing user-visible changed, say in one line that no docs update is needed.' '{hookSpecificOutput:{hookEventName:\"UserPromptSubmit\",additionalContext:$m}}'",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
