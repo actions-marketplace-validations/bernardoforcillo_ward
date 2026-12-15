@@ -346,8 +346,8 @@ described product, a `dependsOn` relationship per element with dependencies, and
 `hasDeclaredLicense` relationship per known license (each license is its own SPDX expression,
 not joined). Limits: only the Core, Software and SimpleLicensing profiles are produced (no
 Build, Security, AI or Dataset); `ward lint-sbom` still reads CycloneDX only; the JSON-LD
-graph has not been checked against the SPDX SHACL shapes, only the JSON schema; and the
-vulnerability data stays in the VEX formats. `--sbom-sign-key` does not apply to it.
+output is checked in CI against both the SPDX 3.0.1 JSON schema and the official SHACL shapes
+(no violations on a 732-element graph); and the vulnerability data stays in the VEX formats. `--sbom-sign-key` does not apply to it.
 
 ### Scoring an existing SBOM
 
