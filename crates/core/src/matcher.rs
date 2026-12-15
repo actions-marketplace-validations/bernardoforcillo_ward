@@ -19,7 +19,18 @@ fn normalize_severity_label(raw: &str) -> Option<String> {
     }
 }
 
-/// Map a numeric CVSS v3 base score to its qualitative severity label.
+/// Ordering of severity labels (higher is more severe).
+fn severity_rank(label: &str) -> u8 {
+    match label {
+        "CRITICAL" => 4,
+        "HIGH" => 3,
+        "MEDIUM" => 2,
+        "LOW" => 1,
+        _ => 0,
+    }
+}
+
+/// Map a numeric CVSS base score to its qualitative severity label.
 pub fn severity_from_cvss(score: f64) -> String {
     if score >= 9.0 {
         "CRITICAL"
@@ -105,8 +116,14 @@ fn extract_severity(vuln: &Value) -> (Option<String>, Option<f64>, Option<f64>) 
         (Some(a), Some(b)) => Some(a.max(b)),
         (a, b) => a.or(b),
     };
-    if let (Some(cvss), None) = (best, &severity) {
-        severity = Some(severity_from_cvss(cvss));
+    // A CVSS score and an advisory label can disagree (e.g. label LOW, CVSS v3 5.3). Never
+    // understate: keep whichever is more severe, so `--fail-on` and SARIF levels follow the score.
+    if let Some(cvss) = best {
+        let from_score = severity_from_cvss(cvss);
+        severity = Some(match severity {
+            Some(label) if severity_rank(&label) >= severity_rank(&from_score) => label,
+            _ => from_score,
+        });
     }
 
     (severity, best_v3, best_v4)
@@ -213,6 +230,20 @@ pub fn merge_matches(
 mod cvss_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn score_never_understated_by_a_lower_advisory_label() {
+        let vuln = json!({
+            "severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}],
+            "database_specific": {"severity": "LOW"}
+        });
+        assert_eq!(extract_severity(&vuln).0.as_deref(), Some("CRITICAL"));
+        let higher_label = json!({
+            "severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:U/C:L/I:N/A:N"}],
+            "database_specific": {"severity": "HIGH"}
+        });
+        assert_eq!(extract_severity(&higher_label).0.as_deref(), Some("HIGH"));
+    }
 
     #[test]
     fn cvss_v4_vector_is_scored_when_no_v3_is_present() {

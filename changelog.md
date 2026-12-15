@@ -5,6 +5,9 @@ All notable changes to this project will be documented here.
 ## Unreleased
 
 ### Fixed
+- **Severity no longer understates a vulnerability.** When an advisory's label contradicted its
+  CVSS score (e.g. label LOW, CVSS v3 5.3), the label won, so `--fail-on` and SARIF levels could
+  miss it. Ward now keeps the more severe of the label and the score-derived band.
 - **CycloneDX output was schema-invalid in two cases** (found by validating against the official
   schema): the generator entry in `metadata.tools` lacked the required `type`, and licenses such
   as Cargo's `MIT/Apache-2.0` were written as an invalid SPDX `id`. Dual licenses are now

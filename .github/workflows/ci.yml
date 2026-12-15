@@ -18,5 +18,21 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  schemas:
+    name: Output schemas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install jsonschema referencing
+      - name: Export every format from a fixed scan
+        run: WARD_SCHEMA_EXPORT_DIR="$RUNNER_TEMP/export" cargo test -p ward-core --test schema_export
+      - name: Validate against the official CycloneDX 1.6/1.7, SPDX 3.0.1 and CSAF 2.0 schemas
+        run: python3 scripts/validate-schemas.py "$RUNNER_TEMP/export" "$RUNNER_TEMP/schemas"
