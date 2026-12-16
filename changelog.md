@@ -4,6 +4,33 @@ All notable changes to this project will be documented here.
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-16
+
+### Fixed
+- **The GitHub Action could not write files.** Its image ran as a non-root user, so `output` and
+  `bundle` failed with `Permission denied` on GitHub runners. The Action now uses a dedicated
+  `-action` image that runs as root, as GitHub requires; the image for `docker run` stays non-root.
+- `@vX.Y.Z` now runs the image of that version instead of `:latest`.
+- Workspace scans used the target as typed for the product name, so `ward scan /home/me/app` wrote
+  the local path into SBOM, VEX and CSAF documents. They now use the folder name, as does the
+  `target` of the bundle manifest.
+
+### Added
+- Detached Ed25519 signatures (`<file>.sig`) for OpenVEX and CSAF files and for the bundle manifest
+  when a signing key is set; `ward sbom verify` checks them.
+- `ward sbom lint` reads SPDX 2.3 and SPDX 3.0.1 JSON, besides CycloneDX.
+- `!` negation in `.wardignore` and `--exclude`.
+- Releases include Linux ARM64 and macOS Intel binaries, Ward's own SBOM and VEX, `SHA256SUMS` and
+  a build provenance attestation.
+
+### Changed
+- The `.wardignore` patterns are applied before the `--exclude` flags, so the flags win.
+- Replaced the `chrono` dependency, now unmaintained (RUSTSEC-2026-0543), with `jiff`. Timestamps in
+  outputs are still RFC 3339 and UTC, written with `Z` instead of `+00:00`.
+- The release workflow runs only for full version tags and moves the major tag (`v0`) itself.
+- CI runs the GitHub Action on every commit.
+- Reworded the Action description.
+
 ## 0.2.2 - 2026-12-16
 
 No change to Ward's behaviour.

@@ -90,7 +90,7 @@ fn build(author: &str, matches: &[VulnMatch]) -> Value {
         }
     }
 
-    let timestamp = chrono::Utc::now().to_rfc3339();
+    let timestamp = jiff::Timestamp::now().to_string();
     let statements: Vec<Value> = grouped
         .into_iter()
         .map(|((name, status), (mut products, aliases, (field, text)))| {

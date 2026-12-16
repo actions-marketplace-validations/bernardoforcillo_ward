@@ -13,7 +13,7 @@ categories = ["development-tools"]
 
 [dependencies]
 base64.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 cvss.workspace = true
 dirs.workspace = true
 ed25519-dalek.workspace = true

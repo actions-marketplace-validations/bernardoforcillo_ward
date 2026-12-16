@@ -1,6 +1,6 @@
 //! CISA KEV catalog persistence in the local SQLite cache.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 
@@ -26,7 +26,7 @@ impl Cache {
     }
 
     /// Return the timestamp when the CISA KEV catalog was last cached.
-    pub fn get_kev_fetched_at(&self) -> Result<Option<DateTime<Utc>>> {
+    pub fn get_kev_fetched_at(&self) -> Result<Option<Timestamp>> {
         let raw: Option<String> = self
             .conn
             .query_row("SELECT fetched_at FROM kev_meta WHERE id = 1", [], |row| {
@@ -34,14 +34,12 @@ impl Cache {
             })
             .optional()
             .map_err(|e| WardError::Cache(e.to_string()))?;
-        Ok(raw
-            .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
-            .map(|dt| dt.with_timezone(&Utc)))
+        Ok(raw.and_then(|s| s.parse::<Timestamp>().ok()))
     }
 
     /// Store the CISA KEV catalog JSON with the current UTC timestamp.
     pub fn save_kev_catalog(&self, payload: &Value) -> Result<()> {
-        let now = Utc::now().to_rfc3339();
+        let now = Timestamp::now().to_string();
         let serialized = serde_json::to_string(payload)?;
         self.conn
             .execute(

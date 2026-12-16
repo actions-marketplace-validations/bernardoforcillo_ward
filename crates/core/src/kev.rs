@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, Utc};
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp, civil};
 use serde_json::Value;
 
 use crate::cache::Cache;
@@ -23,21 +24,17 @@ pub const KEV_SOURCES: [&str; 2] = [KEV_URL, KEV_FALLBACK_URL];
 /// Time-to-live for cached KEV catalogs before automatic online refresh.
 pub const KEV_TTL_HOURS: i64 = 24;
 
-fn parse_kev_date(value: Option<&Value>) -> Option<DateTime<Utc>> {
+fn parse_kev_date(value: Option<&Value>) -> Option<Timestamp> {
     let text = value?.as_str()?.trim();
     if text.is_empty() {
         return None;
     }
-    if let Ok(dt) = DateTime::parse_from_rfc3339(text) {
-        return Some(dt.with_timezone(&Utc));
+    if let Ok(timestamp) = text.parse::<Timestamp>() {
+        return Some(timestamp);
     }
-    if let Ok(naive_dt) = NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S") {
-        return Some(naive_dt.and_utc());
-    }
-    if let Ok(naive_date) = NaiveDate::parse_from_str(text, "%Y-%m-%d") {
-        return naive_date.and_hms_opt(0, 0, 0).map(|dt| dt.and_utc());
-    }
-    None
+    // Without an offset (with or without a time of day) the date is read as UTC.
+    let civil = text.parse::<civil::DateTime>().ok()?;
+    civil.to_zoned(TimeZone::UTC).ok().map(|z| z.timestamp())
 }
 
 /// Parse a raw CISA KEV JSON payload into a list of [`KevEntry`] records.
@@ -136,7 +133,7 @@ fn fetch_kev_payload(agent: &ureq::Agent, url: &str) -> Result<Value> {
 }
 
 /// Download the latest CISA KEV catalog and persist it in the local SQLite cache.
-pub fn refresh(cache: &Cache) -> Result<(usize, DateTime<Utc>)> {
+pub fn refresh(cache: &Cache) -> Result<(usize, Timestamp)> {
     let agent = http::build_agent(HTTP_TIMEOUT);
     let mut last_error: Option<WardError> = None;
     let mut payload: Option<Value> = None;
@@ -167,7 +164,7 @@ pub fn refresh(cache: &Cache) -> Result<(usize, DateTime<Utc>)> {
 
     cache.save_kev_catalog(&payload)?;
     let entries = parse_kev_catalog(&payload);
-    let fetched = cache.get_kev_fetched_at()?.unwrap_or_else(Utc::now);
+    let fetched = cache.get_kev_fetched_at()?.unwrap_or_else(Timestamp::now);
     Ok((entries.len(), fetched))
 }
 
@@ -175,7 +172,7 @@ pub fn refresh(cache: &Cache) -> Result<(usize, DateTime<Utc>)> {
 pub fn load_index(cache: &Cache, force_refresh: bool) -> Result<HashMap<String, KevEntry>> {
     let fetched = cache.get_kev_fetched_at()?;
     let stale = fetched
-        .map(|ts| Utc::now() - ts > Duration::hours(KEV_TTL_HOURS))
+        .map(|ts| Timestamp::now().duration_since(ts) > SignedDuration::from_hours(KEV_TTL_HOURS))
         .unwrap_or(true);
 
     if (stale || force_refresh)
@@ -191,5 +188,28 @@ pub fn load_index(cache: &Cache, force_refresh: bool) -> Result<HashMap<String, 
         None => Err(WardError::Kev(
             "CISA KEV catalog is unavailable.".to_string(),
         )),
+    }
+}
+
+#[cfg(test)]
+mod date_tests {
+    use super::*;
+
+    #[test]
+    fn kev_dates_are_read_with_or_without_time_and_offset() {
+        let parsed = |text: &str| parse_kev_date(Some(&Value::from(text))).map(|t| t.to_string());
+        assert_eq!(
+            parsed("2024-03-05").as_deref(),
+            Some("2024-03-05T00:00:00Z")
+        );
+        assert_eq!(
+            parsed("2024-03-05T10:20:30").as_deref(),
+            Some("2024-03-05T10:20:30Z")
+        );
+        assert_eq!(
+            parsed("2024-03-05T10:20:30+02:00").as_deref(),
+            Some("2024-03-05T08:20:30Z")
+        );
+        assert_eq!(parsed("soon"), None);
     }
 }

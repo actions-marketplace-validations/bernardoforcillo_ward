@@ -19,10 +19,7 @@ pub fn run(log: LogArgs) -> ExitCode {
     match kev::refresh(&cache) {
         Ok((count, fetched)) => {
             if !log.quiet {
-                println!(
-                    "Cached {count} CISA KEV entries ({}).",
-                    fetched.to_rfc3339()
-                );
+                println!("Cached {count} CISA KEV entries ({}).", fetched);
             }
             ExitCode::SUCCESS
         }

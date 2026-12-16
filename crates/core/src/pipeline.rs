@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use chrono::Utc;
+use jiff::Timestamp;
 
 use crate::error::Result;
 use crate::matcher;
@@ -94,7 +94,7 @@ impl<'a> ScanPipeline<'a> {
 
         Ok(ScanResult {
             target: target.to_string(),
-            scanned_at: Utc::now(),
+            scanned_at: Timestamp::now(),
             sbom: document,
             matches,
             skipped_components,

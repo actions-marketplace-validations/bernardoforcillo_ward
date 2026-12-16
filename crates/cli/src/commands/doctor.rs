@@ -57,7 +57,7 @@ pub fn run() -> ExitCode {
 
     match Cache::open_default() {
         Ok(cache) => match cache.get_kev_fetched_at() {
-            Ok(Some(ts)) => println!("  {ok} KEV cache     {}", ts.to_rfc3339()),
+            Ok(Some(ts)) => println!("  {ok} KEV cache     {}", ts),
             Ok(None) => println!("  {warn} KEV cache     empty (run `ward update`)"),
             Err(err) => println!("  {err_icon} KEV cache     error ({err})"),
         },

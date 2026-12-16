@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 
-use chrono::Utc;
+use jiff::Timestamp;
 
 use crate::ScanOptions;
 use crate::cache::Cache;
@@ -139,7 +139,7 @@ pub fn run_workspace_scan(opts: &ScanOptions, cache: &Cache) -> Result<Workspace
 
     Ok(WorkspaceScanResult {
         root: opts.target.clone(),
-        scanned_at: Utc::now(),
+        scanned_at: Timestamp::now(),
         summary,
         projects: project_results,
     })

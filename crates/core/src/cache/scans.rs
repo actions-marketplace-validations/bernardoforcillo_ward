@@ -9,7 +9,7 @@ use crate::models::ScanResult;
 impl Cache {
     /// Persist a completed [`ScanResult`] along with its components and matches.
     pub fn save_scan(&self, result: &ScanResult) -> Result<i64> {
-        let scanned_at = result.scanned_at.to_rfc3339();
+        let scanned_at = result.scanned_at.to_string();
         let sbom_json = serde_json::to_string(&result.sbom)?;
         let result_json = serde_json::to_string(result)?;
 

@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use chrono::Utc;
+use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 
 use crate::models::SbomDocument;
@@ -147,8 +147,8 @@ pub fn cyclonedx_to_spdx(document: &SbomDocument) -> Value {
     let created = document
         .metadata
         .timestamp
-        .unwrap_or_else(Utc::now)
-        .format("%Y-%m-%dT%H:%M:%SZ")
+        .unwrap_or_else(Timestamp::now)
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
         .to_string();
 
     let mut creators = vec![format!("Tool: ward-{}", env!("CARGO_PKG_VERSION"))];

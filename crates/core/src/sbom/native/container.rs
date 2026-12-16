@@ -14,8 +14,8 @@ use std::io::{Cursor, Read};
 use std::path::Path;
 use std::time::Duration;
 
-use chrono::Utc;
 use flate2::read::GzDecoder;
+use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::error::{Result, WardError};
@@ -270,7 +270,7 @@ fn analyze_layer_files(
 
     SbomDocument {
         metadata: SbomMetadata {
-            timestamp: Some(Utc::now()),
+            timestamp: Some(Timestamp::now()),
             name: Some(image_name.to_string()),
             version: resolved_version,
             component_type: "container".to_string(),

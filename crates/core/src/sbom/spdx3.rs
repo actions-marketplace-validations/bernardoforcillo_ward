@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use chrono::Utc;
+use jiff::Timestamp;
 use serde_json::{Value, json};
 
 use crate::models::{Component, SbomDocument};
@@ -50,8 +50,8 @@ pub fn serialize_spdx3(document: &SbomDocument) -> Value {
     let created = document
         .metadata
         .timestamp
-        .unwrap_or_else(Utc::now)
-        .format("%Y-%m-%dT%H:%M:%SZ")
+        .unwrap_or_else(Timestamp::now)
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
         .to_string();
 
     let mut graph: Vec<Value> = Vec::new();

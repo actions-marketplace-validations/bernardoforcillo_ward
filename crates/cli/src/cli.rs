@@ -174,9 +174,9 @@ pub enum Commands {
 /// `ward sbom <command>`: operations on SBOM files that are not scans.
 #[derive(Debug, Subcommand)]
 pub enum SbomCommand {
-    /// Score an existing CycloneDX SBOM against the compliance profiles.
+    /// Score an existing CycloneDX or SPDX SBOM against the compliance profiles.
     Lint(LintArgs),
-    /// Verify the Ed25519 (JSF) signature of a CycloneDX SBOM or VEX file.
+    /// Verify the Ed25519 signature of a file: embedded (CycloneDX) or in `<file>.sig`.
     Verify(VerifyArgs),
 }
 
@@ -284,7 +284,7 @@ pub struct OutputArgs {
     pub outputs: Vec<OutputSpec>,
 
     /// Write an evidence bundle to DIR: SBOM (CycloneDX and SPDX 3.0.1), VEX (CycloneDX and CSAF)
-    /// and a `manifest.json` with the SHA-256 of each file. CycloneDX files are signed when a key is set.
+    /// and a `manifest.json` with the SHA-256 of each file. With a key set, CycloneDX files are signed and the CSAF file and manifest get a `.sig` file.
     #[arg(long, help_heading = "Output")]
     pub bundle: Option<PathBuf>,
 }
@@ -292,7 +292,8 @@ pub struct OutputArgs {
 /// Signing and CycloneDX version (shared by `scan` and `report`).
 #[derive(Debug, Args)]
 pub struct SignArgs {
-    /// Sign CycloneDX/VEX output with this Ed25519 PKCS#8 PEM private key (JSF signature).
+    /// Sign with this Ed25519 PKCS#8 PEM private key: CycloneDX/VEX files embed a JSF signature;
+    /// OpenVEX and CSAF files get a detached `<file>.sig`.
     /// Alternatively set `WARD_SBOM_SIGN_KEY` to the PEM contents.
     #[arg(long = "sign-key", help_heading = "Signing")]
     pub sign_key: Option<PathBuf>,
@@ -400,7 +401,7 @@ pub struct ReportArgs {
 /// Arguments for `ward sbom lint`.
 #[derive(Debug, Args)]
 pub struct LintArgs {
-    /// CycloneDX JSON SBOM to evaluate.
+    /// CycloneDX, SPDX 2.3 or SPDX 3.0.1 JSON SBOM to evaluate.
     pub file: PathBuf,
 
     /// Profile to evaluate (repeatable; default: all profiles).
@@ -415,7 +416,7 @@ pub struct LintArgs {
 /// Arguments for `ward sbom verify`.
 #[derive(Debug, Args)]
 pub struct VerifyArgs {
-    /// Signed CycloneDX SBOM or VEX JSON file.
+    /// Signed file: CycloneDX SBOM/VEX, or any file with a `.sig` companion.
     pub file: PathBuf,
 
     /// Trusted Ed25519 public key (SPKI PEM). Without it only integrity is checked.

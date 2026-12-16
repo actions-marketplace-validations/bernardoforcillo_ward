@@ -39,7 +39,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use chrono::Utc;
+use jiff::Timestamp;
 
 use crate::error::{Result, WardError};
 use crate::models::{Component, SbomDocument, SbomMetadata, SbomTool};
@@ -514,7 +514,7 @@ impl NativeSbomScanner {
 
         Ok(SbomDocument {
             metadata: SbomMetadata {
-                timestamp: Some(Utc::now()),
+                timestamp: Some(Timestamp::now()),
                 name: manifest_name.or(dir_name),
                 version: manifest_version,
                 component_type: "application".to_string(),

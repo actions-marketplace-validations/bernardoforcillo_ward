@@ -130,37 +130,78 @@ pub fn verify_cyclonedx_payload(
     trusted_public_key_pem: Option<&str>,
 ) -> Result<Verification> {
     let mut doc = parse_document(payload)?;
-    let Some(Value::Object(mut sig)) = doc.remove("signature") else {
+    let Some(Value::Object(sig)) = doc.remove("signature") else {
         return Err(config("document has no `signature`"));
     };
+    // The signature covers the document with every signature member except `value`.
+    let mut unsigned = sig.clone();
+    unsigned.remove("value");
+    doc.insert("signature".to_string(), Value::Object(unsigned));
+    check_signature(
+        &canonical_bytes(&Value::Object(doc)),
+        &sig,
+        trusted_public_key_pem,
+    )
+}
+
+/// File name suffix of a detached signature.
+pub const DETACHED_SUFFIX: &str = ".sig";
+
+/// Sign the exact bytes of a file whose format has no place for an embedded signature
+/// (OpenVEX, CSAF, the bundle manifest). Returns the content of the `<file>.sig` companion.
+pub fn sign_detached(content: &[u8], private_key_pem: &str) -> Result<String> {
+    let key = SigningKey::from_pkcs8_pem(private_key_pem)
+        .map_err(|e| config(format!("invalid Ed25519 PKCS#8 PEM private key: {e}")))?;
+    let public = URL_SAFE_NO_PAD.encode(key.verifying_key().to_bytes());
+    Ok(serde_json::to_string_pretty(&json!({
+        "algorithm": ALGORITHM,
+        "publicKey": { "kty": "OKP", "crv": "Ed25519", "x": public },
+        "value": URL_SAFE_NO_PAD.encode(key.sign(content).to_bytes()),
+    }))?)
+}
+
+/// Verify a detached signature produced by [`sign_detached`] over `content`.
+pub fn verify_detached(
+    content: &[u8],
+    signature_file: &str,
+    trusted_public_key_pem: Option<&str>,
+) -> Result<Verification> {
+    let Value::Object(sig) = serde_json::from_str::<Value>(signature_file)? else {
+        return Err(config("signature file is not a JSON object"));
+    };
+    check_signature(content, &sig, trusted_public_key_pem)
+}
+
+/// Check the `value` of a signature object against `message`.
+fn check_signature(
+    message: &[u8],
+    sig: &Map<String, Value>,
+    trusted_public_key_pem: Option<&str>,
+) -> Result<Verification> {
     if sig.get("algorithm").and_then(Value::as_str) != Some(ALGORITHM) {
         return Err(config("unsupported signature algorithm (only Ed25519)"));
     }
     let value = sig
-        .remove("value")
-        .and_then(|v| v.as_str().map(ToString::to_string))
+        .get("value")
+        .and_then(Value::as_str)
         .ok_or_else(|| config("signature has no `value`"))?;
     let raw: [u8; 64] = URL_SAFE_NO_PAD
         .decode(value)
         .map_err(|e| config(format!("invalid signature value: {e}")))?
         .try_into()
         .map_err(|_| config("signature value is not 64 bytes"))?;
-
     let (key, trusted) = match trusted_public_key_pem {
         Some(pem) => (
             VerifyingKey::from_public_key_pem(pem)
                 .map_err(|e| config(format!("invalid Ed25519 public key PEM: {e}")))?,
             true,
         ),
-        None => (embedded_key(&sig)?, false),
+        None => (embedded_key(sig)?, false),
     };
-
-    doc.insert("signature".to_string(), Value::Object(sig));
-    key.verify(
-        &canonical_bytes(&Value::Object(doc)),
-        &Signature::from_bytes(&raw),
-    )
-    .map_err(|_| config("signature verification FAILED: document was modified or key mismatch"))?;
+    key.verify(message, &Signature::from_bytes(&raw))
+        .map_err(|_| {
+            config("signature verification FAILED: document was modified or key mismatch")
+        })?;
     Ok(Verification {
         public_key: URL_SAFE_NO_PAD.encode(key.to_bytes()),
         trusted,
@@ -244,6 +285,15 @@ mod tests {
         let once = sign_cyclonedx_payload(&sample(), &private_pem()).expect("sign");
         let twice = sign_cyclonedx_payload(&once, &private_pem()).expect("resign");
         assert!(verify_cyclonedx_payload(&twice, None).is_ok());
+    }
+
+    #[test]
+    fn detached_signature_covers_the_exact_bytes() {
+        let content = br#"{"statements":[]}"#;
+        let sig = sign_detached(content, &private_pem()).expect("sign");
+        let ok = verify_detached(content, &sig, Some(&public_pem())).expect("verify");
+        assert!(ok.trusted);
+        assert!(verify_detached(br#"{"statements":[] }"#, &sig, None).is_err());
     }
 
     #[test]

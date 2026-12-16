@@ -38,6 +38,27 @@ pub fn is_signable(format: ward_core::models::OutputFormat) -> bool {
     matches!(format, OutputFormat::Cyclonedx | OutputFormat::Vex)
 }
 
+/// Whether a file of `format` gets a detached `<file>.sig` signature.
+pub fn is_detached_signable(format: ward_core::models::OutputFormat) -> bool {
+    use ward_core::models::OutputFormat;
+    matches!(format, OutputFormat::Openvex | OutputFormat::CsafVex)
+}
+
+/// Write `<path>.sig` for the file just written at `path`.
+pub fn write_detached_signature(
+    path: &std::path::Path,
+    content: &[u8],
+    key: &str,
+) -> Result<std::path::PathBuf, String> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(ward_core::sbom::signature::DETACHED_SUFFIX);
+    let sig_path = std::path::PathBuf::from(name);
+    let signature =
+        ward_core::sbom::signature::sign_detached(content, key).map_err(|e| e.to_string())?;
+    std::fs::write(&sig_path, signature).map_err(|e| format!("{}: {e}", sig_path.display()))?;
+    Ok(sig_path)
+}
+
 /// Rewrite the CycloneDX `specVersion` of `payload` (only for CycloneDX/VEX output, and only when
 /// it differs from the 1.6 Ward emits). The document body is compatible between 1.6 and 1.7.
 /// Must run before signing, because the signature covers the document.

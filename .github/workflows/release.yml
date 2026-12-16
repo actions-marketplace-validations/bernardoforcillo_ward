@@ -3,7 +3,8 @@ name: Release
 on:
   push:
     tags:
-      - "v*"
+      # Only full versions: the moving major tag (v0) must not start a release.
+      - "v[0-9]+.[0-9]+.[0-9]+"
 
 permissions:
   contents: read
@@ -16,7 +17,9 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
+          - ubuntu-24.04-arm
           - macos-latest
+          - macos-15-intel
           - windows-latest
     runs-on: ${{ matrix.os }}
     steps:
@@ -56,12 +59,30 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           pattern: release-*
           path: dist
           merge-multiple: true
+      - name: Generate Ward's own SBOM and VEX with the released binary
+        env:
+          WARD_HOME: ${{ runner.temp }}/ward
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "dist/ward-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu.tar.gz" -C "$RUNNER_TEMP/bin" ward
+          "$RUNNER_TEMP/bin/ward" scan Cargo.lock \
+            --output "cyclonedx=dist/ward-${GITHUB_REF_NAME}.cdx.json" \
+            --output "openvex=dist/ward-${GITHUB_REF_NAME}.openvex.json"
+      - name: Write checksums
+        run: cd dist && sha256sum -- * > SHA256SUMS
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/*
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
@@ -85,9 +106,33 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          target: runtime
           push: true
           tags: |
             ghcr.io/bernardoforcillo/ward:${{ github.ref_name }}
             ghcr.io/bernardoforcillo/ward:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: action
+          push: true
+          tags: ghcr.io/bernardoforcillo/ward:${{ github.ref_name }}-action
+          cache-from: type=gha
+
+  move-major-tag:
+    name: Move the major tag
+    # Last, so that `@v0` never points at a version whose image is not published yet.
+    needs: [publish, publish-container]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Point the major tag at this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          major="${GITHUB_REF_NAME%%.*}"
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${major}" -f sha="$GITHUB_SHA" -F force=true ||
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${major}" -f sha="$GITHUB_SHA"

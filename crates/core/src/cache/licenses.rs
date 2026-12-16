@@ -1,6 +1,6 @@
 //! deps.dev license lookups cached in SQLite.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::{OptionalExtension, params};
 
 use crate::cache::Cache;
@@ -25,8 +25,12 @@ impl Cache {
         let Some((fetched_at, json)) = row else {
             return Ok(None);
         };
-        let fresh = DateTime::parse_from_rfc3339(&fetched_at)
-            .map(|t| Utc::now() - t.with_timezone(&Utc) < Duration::days(LICENSE_TTL_DAYS))
+        let fresh = fetched_at
+            .parse::<Timestamp>()
+            .map(|t| {
+                Timestamp::now().duration_since(t)
+                    < SignedDuration::from_hours(LICENSE_TTL_DAYS * 24)
+            })
             .unwrap_or(false);
         Ok(if fresh {
             serde_json::from_str(&json).ok()
@@ -44,7 +48,7 @@ impl Cache {
                      licenses_json = excluded.licenses_json",
                 params![
                     purl,
-                    Utc::now().to_rfc3339(),
+                    Timestamp::now().to_string(),
                     serde_json::to_string(licenses)?
                 ],
             )

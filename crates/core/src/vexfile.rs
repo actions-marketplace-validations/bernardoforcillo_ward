@@ -203,7 +203,7 @@ mod tests {
     fn result(matches: Vec<VulnMatch>) -> ScanResult {
         ScanResult {
             target: ".".into(),
-            scanned_at: chrono::Utc::now(),
+            scanned_at: jiff::Timestamp::now(),
             sbom: Default::default(),
             matches,
             skipped_components: vec![],

@@ -108,7 +108,7 @@ fn vulnerability(m: &VulnMatch, sbom: &SbomDocument) -> Value {
     }
     if let Some(due) = m.kev_due_date {
         properties.push(
-            json!({ "name": "ward:kev-due-date", "value": due.format("%Y-%m-%d").to_string() }),
+            json!({ "name": "ward:kev-due-date", "value": due.strftime("%Y-%m-%d").to_string() }),
         );
     }
     if let Some(epss) = m.epss {
@@ -141,7 +141,7 @@ fn build(sbom: &SbomDocument, matches: &[VulnMatch]) -> Value {
         "serialNumber": format!("urn:uuid:{}", Uuid::new_v4()),
         "version": 1,
         "metadata": {
-            "timestamp": chrono::Utc::now().to_rfc3339(),
+            "timestamp": jiff::Timestamp::now().to_string(),
             "tools": { "components": [{ "type": "application", "name": "ward" }] },
             "component": {
                 "type": sbom.metadata.component_type,

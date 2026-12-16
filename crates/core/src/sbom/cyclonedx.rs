@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -604,8 +604,7 @@ pub fn parse_cyclonedx(payload: &Map<String, Value>) -> SbomDocument {
     let parsed_ts = metadata_raw
         .and_then(|m| m.get("timestamp"))
         .and_then(Value::as_str)
-        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-        .map(|dt| dt.with_timezone(&Utc));
+        .and_then(|s| s.parse::<Timestamp>().ok());
 
     let mut components = Vec::new();
     if let Some(list) = payload.get("components").and_then(Value::as_array) {
@@ -687,7 +686,7 @@ pub fn parse_cyclonedx(payload: &Map<String, Value>) -> SbomDocument {
         serial_number,
         version,
         metadata: SbomMetadata {
-            timestamp: Some(parsed_ts.unwrap_or_else(Utc::now)),
+            timestamp: Some(parsed_ts.unwrap_or_else(Timestamp::now)),
             name: component_raw
                 .and_then(|c| c.get("name"))
                 .and_then(Value::as_str)
@@ -840,7 +839,7 @@ pub fn serialize_cyclonedx(document: &SbomDocument) -> Value {
         }));
     }
 
-    let ts = document.metadata.timestamp.unwrap_or_else(Utc::now);
+    let ts = document.metadata.timestamp.unwrap_or_else(Timestamp::now);
     let tools: Vec<Value> = document
         .metadata
         .tools
@@ -865,7 +864,7 @@ pub fn serialize_cyclonedx(document: &SbomDocument) -> Value {
     let supplier = document.metadata.supplier.as_ref().unwrap_or(author);
 
     let mut metadata_obj = Map::new();
-    metadata_obj.insert("timestamp".to_string(), json!(ts.to_rfc3339()));
+    metadata_obj.insert("timestamp".to_string(), json!(ts.to_string()));
     metadata_obj.insert(
         "authors".to_string(),
         Value::Array(vec![entity_to_cdx_author(author)]),

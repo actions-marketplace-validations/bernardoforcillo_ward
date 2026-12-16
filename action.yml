@@ -1,5 +1,5 @@
 name: "Ward SBOM & Vulnerability Scan"
-description: "SBOM & vulnerability scanner: CycloneDX, SPDX, VEX, SARIF, OSV, CISA KEV. Supply chain security for EU CRA and BSI"
+description: "SBOM generator and vulnerability scanner: CycloneDX, SPDX, VEX, SARIF, OSV, CISA KEV for EU CRA and BSI"
 author: "bernardoforcillo"
 branding:
   icon: "shield"
@@ -63,7 +63,7 @@ inputs:
     required: false
     default: "none"
   sbom-sign-key:
-    description: "Optional Ed25519 PKCS#8 PEM private key (pass a secret, e.g. ${{ secrets.SBOM_SIGNING_KEY }}). When set, cyclonedx and vex output is signed with a JSF signature."
+    description: "Optional Ed25519 PKCS#8 PEM private key (pass a secret, e.g. ${{ secrets.SBOM_SIGNING_KEY }}). When set, cyclonedx and vex output is signed with a JSF signature; openvex and csaf-vex files get a detached .sig file."
     required: false
     default: ""
   quiet:
@@ -77,7 +77,7 @@ inputs:
 
 runs:
   using: "docker"
-  image: "docker://ghcr.io/bernardoforcillo/ward:latest"
+  image: "docker://ghcr.io/bernardoforcillo/ward:v0.3.0-action"
   entrypoint: "/usr/local/bin/ward-action-entrypoint.sh"
   env:
     INPUT_TARGET: ${{ inputs.target }}

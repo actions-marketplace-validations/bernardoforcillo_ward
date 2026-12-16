@@ -2,24 +2,24 @@
 
 use std::process::ExitCode;
 
+use ward_core::models::SbomDocument;
 use ward_core::sbom::cyclonedx::{load_cyclonedx_file, parse_cyclonedx};
-use ward_core::sbom::{Profile, profile_reports};
+use ward_core::sbom::{Profile, parse_spdx, profile_reports};
 
 use crate::cli::LintArgs;
 use crate::commands::exit_with;
 
 /// Execute `ward sbom lint`.
 pub fn run(args: LintArgs) -> ExitCode {
-    let Some(payload) = load_cyclonedx_file(&args.file) else {
+    let Some(document) = load_document(&args.file) else {
         return exit_with(
             2,
             Some(&format!(
-                "'{}' is not a readable CycloneDX JSON file.",
+                "'{}' is not a readable CycloneDX or SPDX JSON file.",
                 args.file.display()
             )),
         );
     };
-    let document = parse_cyclonedx(&payload);
     let profiles: Vec<Profile> = if args.profile.is_empty() {
         Profile::ALL.to_vec()
     } else {
@@ -51,4 +51,14 @@ pub fn run(args: LintArgs) -> ExitCode {
         return exit_with(1, Some("sbom lint: one or more checks failed (--strict)."));
     }
     ExitCode::SUCCESS
+}
+
+/// Read a CycloneDX, SPDX 2.3 or SPDX 3.0.1 JSON file.
+fn load_document(path: &std::path::Path) -> Option<SbomDocument> {
+    if let Some(payload) = load_cyclonedx_file(path) {
+        return Some(parse_cyclonedx(&payload));
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    parse_spdx(value.as_object()?)
 }

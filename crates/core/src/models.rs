@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -163,7 +163,7 @@ pub struct SbomTool {
 pub struct SbomMetadata {
     /// Generation timestamp in UTC.
     #[serde(default)]
-    pub timestamp: Option<DateTime<Utc>>,
+    pub timestamp: Option<Timestamp>,
     /// Top-level component name.
     #[serde(default)]
     pub name: Option<String>,
@@ -291,10 +291,10 @@ pub struct VulnMatch {
     pub in_kev: bool,
     /// CISA KEV federal remediation due date, if applicable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kev_due_date: Option<DateTime<Utc>>,
+    pub kev_due_date: Option<Timestamp>,
     /// Date added to CISA KEV, if applicable.
     #[serde(default)]
-    pub kev_added_at: Option<DateTime<Utc>>,
+    pub kev_added_at: Option<Timestamp>,
     /// CISA KEV known ransomware campaign use indicator.
     #[serde(default)]
     pub kev_ransomware: Option<String>,
@@ -398,7 +398,7 @@ pub struct ScanResult {
     /// Target string passed to `ward scan`.
     pub target: String,
     /// Timestamp when the scan completed.
-    pub scanned_at: DateTime<Utc>,
+    pub scanned_at: Timestamp,
     /// Normalized SBOM document.
     pub sbom: SbomDocument,
     /// Vulnerability matches across all components.
@@ -431,7 +431,7 @@ impl ScanResult {
             FailOn::None => false,
             FailOn::Kev => self.matches.iter().any(VulnMatch::is_exploited),
             FailOn::KevOverdue => {
-                let now = Utc::now();
+                let now = Timestamp::now();
                 self.matches
                     .iter()
                     .any(|m| m.in_kev && m.kev_due_date.is_some_and(|due| due < now))
@@ -480,7 +480,7 @@ pub struct KevEntry {
     pub vulnerability_name: Option<String>,
     /// Date added to CISA KEV.
     #[serde(default)]
-    pub date_added: Option<DateTime<Utc>>,
+    pub date_added: Option<Timestamp>,
     /// Short description of the vulnerability.
     #[serde(default)]
     pub short_description: Option<String>,
@@ -489,7 +489,7 @@ pub struct KevEntry {
     pub required_action: Option<String>,
     /// Federal remediation due date.
     #[serde(default)]
-    pub due_date: Option<DateTime<Utc>>,
+    pub due_date: Option<Timestamp>,
     /// Known ransomware campaign use field (`"Known"` / `"Unknown"`).
     #[serde(default)]
     pub known_ransomware: Option<String>,
@@ -502,7 +502,7 @@ pub struct KevEntry {
 mod kev_overdue_tests {
     use super::*;
 
-    fn result_with(due: Option<DateTime<Utc>>, in_kev: bool) -> ScanResult {
+    fn result_with(due: Option<Timestamp>, in_kev: bool) -> ScanResult {
         let m: VulnMatch = serde_json::from_value(serde_json::json!({
             "purl": "pkg:cargo/a@1.0.0",
             "in_kev": in_kev,
@@ -512,7 +512,7 @@ mod kev_overdue_tests {
         .expect("match");
         ScanResult {
             target: ".".into(),
-            scanned_at: Utc::now(),
+            scanned_at: Timestamp::now(),
             sbom: SbomDocument::default(),
             matches: vec![m],
             skipped_components: vec![],
@@ -523,8 +523,8 @@ mod kev_overdue_tests {
 
     #[test]
     fn kev_overdue_fails_only_when_due_date_has_passed() {
-        let past = Utc::now() - chrono::Duration::days(3);
-        let future = Utc::now() + chrono::Duration::days(3);
+        let past = Timestamp::now() - jiff::SignedDuration::from_hours(3 * 24);
+        let future = Timestamp::now() + jiff::SignedDuration::from_hours(3 * 24);
         assert!(result_with(Some(past), true).fails(FailOn::KevOverdue));
         assert!(!result_with(Some(future), true).fails(FailOn::KevOverdue));
         assert!(!result_with(None, true).fails(FailOn::KevOverdue));

@@ -6,7 +6,7 @@ pub mod runner;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{FailOn, SbomDocument, SbomMetadata, SbomTool, ScanResult};
@@ -63,7 +63,7 @@ pub struct WorkspaceScanResult {
     /// Workspace root target passed to `ward scan`.
     pub root: String,
     /// Timestamp when the workspace scan completed.
-    pub scanned_at: DateTime<Utc>,
+    pub scanned_at: Timestamp,
     /// Aggregated counts and ecosystems across all projects.
     pub summary: WorkspaceSummary,
     /// Per-project scan results.
@@ -126,7 +126,7 @@ impl WorkspaceScanResult {
         SbomDocument {
             metadata: SbomMetadata {
                 timestamp: Some(self.scanned_at),
-                name: Some(self.root.clone()),
+                name: Some(folder_name(&self.root)),
                 version: None,
                 component_type: "application".to_string(),
                 author,
@@ -143,10 +143,23 @@ impl WorkspaceScanResult {
                 "urn:uuid:{}",
                 uuid::Uuid::new_v5(
                     &uuid::Uuid::NAMESPACE_URL,
-                    format!("{}@{}", self.root, self.scanned_at.to_rfc3339()).as_bytes(),
+                    format!("{}@{}", self.root, self.scanned_at).as_bytes(),
                 )
             ),
             ..SbomDocument::default()
         }
     }
+}
+
+/// Name of the folder `root` points at. SBOM and VEX documents are shared with third parties, so
+/// they must not carry the local path.
+pub fn folder_name(root: &str) -> String {
+    let path = crate::paths::expand_tilde(root);
+    std::fs::canonicalize(&path)
+        .unwrap_or(path)
+        .file_name()
+        .map_or_else(
+            || "workspace".to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        )
 }

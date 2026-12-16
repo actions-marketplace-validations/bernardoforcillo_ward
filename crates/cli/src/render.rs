@@ -158,13 +158,13 @@ fn write_finding_card(
     if m.in_kev
         && let Some(due) = m.kev_due_date
     {
-        let overdue = if due < chrono::Utc::now() {
+        let overdue = if due < jiff::Timestamp::now() {
             " OVERDUE"
         } else {
             ""
         };
         meta_tags.push(dim(
-            &format!("[KEV due {}{overdue}]", due.format("%Y-%m-%d")),
+            &format!("[KEV due {}{overdue}]", due.strftime("%Y-%m-%d")),
             color,
         ));
     }

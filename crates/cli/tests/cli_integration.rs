@@ -720,3 +720,122 @@ fn scope_excludes_selects_projects_and_reads_wardignore() {
     assert_eq!(n(&all), 3);
     assert_eq!(n(&kept), 2);
 }
+
+#[test]
+fn signed_vex_files_and_bundle_verify_and_spdx_output_lints() {
+    let dir = tempdir().expect("tempdir");
+    let cache = Cache::open(dir.path().join("cache.db")).expect("open cache");
+    cache
+        .save_kev_catalog(&json!({ "vulnerabilities": [] }))
+        .expect("save kev");
+    cache
+        .save_osv("pkg:pypi/flask@3.0.0", &[])
+        .expect("save osv");
+    drop(cache);
+    let project = dir.path().join("app");
+    fs::create_dir_all(&project).expect("mkdir");
+    fs::write(project.join("requirements.txt"), "flask==3.0.0\n").expect("write");
+    let key = dir.path().join("key.pem");
+    fs::write(
+        &key,
+        "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH\n-----END PRIVATE KEY-----\n",
+    )
+    .expect("key");
+    let out = dir.path().join("out");
+
+    let run = |args: &[&str]| {
+        Command::new(ward_bin())
+            .env("WARD_HOME", dir.path())
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .expect("run ward")
+    };
+    let scan = run(&[
+        "scan",
+        "app",
+        "--sign-key",
+        "key.pem",
+        "--output",
+        "openvex=out/openvex.json",
+        "--output",
+        "spdx=out/sbom.spdx.json",
+        "--bundle",
+        "out/bundle",
+    ]);
+    assert_eq!(
+        scan.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&scan.stderr)
+    );
+
+    for file in [
+        "out/openvex.json",
+        "out/bundle/vex.csaf.json",
+        "out/bundle/manifest.json",
+        "out/bundle/sbom.cdx.json",
+    ] {
+        let verified = run(&["sbom", "verify", file]);
+        assert_eq!(
+            verified.status.code(),
+            Some(0),
+            "{file}: {}",
+            String::from_utf8_lossy(&verified.stderr)
+        );
+    }
+    fs::write(out.join("openvex.json"), "{}").expect("tamper");
+    assert_eq!(
+        run(&["sbom", "verify", "out/openvex.json"]).status.code(),
+        Some(1)
+    );
+
+    let lint = run(&["sbom", "lint", "out/sbom.spdx.json", "--profile", "ntia"]);
+    assert_eq!(lint.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&lint.stdout).contains("1 component(s)"));
+}
+
+#[test]
+fn shared_documents_of_a_workspace_scan_do_not_carry_the_local_path() {
+    let dir = tempdir().expect("tempdir");
+    let cache = Cache::open(dir.path().join("cache.db")).expect("open cache");
+    cache
+        .save_kev_catalog(&json!({ "vulnerabilities": [] }))
+        .expect("save kev");
+    for purl in ["pkg:pypi/flask@3.0.0", "pkg:npm/react@18.2.0"] {
+        cache.save_osv(purl, &[]).expect("save osv");
+    }
+    drop(cache);
+    let root = scope_fixture(dir.path());
+    fs::remove_dir_all(root.join("fixtures")).expect("remove");
+    let out = dir.path().join("out");
+
+    let status = Command::new(ward_bin())
+        .env("WARD_HOME", dir.path())
+        .arg("scan")
+        .arg(&root)
+        .arg("--bundle")
+        .arg(&out)
+        .args(["--output"])
+        .arg(out.join("sbom.spdx.json"))
+        .args(["--output"])
+        .arg(format!("openvex={}", out.join("openvex.json").display()))
+        .output()
+        .expect("run scan");
+    assert_eq!(
+        status.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&status.stderr)
+    );
+
+    let local = dir.path().to_string_lossy().into_owned();
+    let mut checked = 0;
+    for entry in fs::read_dir(&out).expect("read out") {
+        let path = entry.expect("entry").path();
+        let text = fs::read_to_string(&path).expect("read");
+        assert!(!text.contains(&local), "{} leaks {local}", path.display());
+        checked += 1;
+    }
+    assert!(checked >= 7, "{checked}");
+}

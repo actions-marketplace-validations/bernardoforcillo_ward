@@ -17,6 +17,13 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+      - name: Check that the Action pins the image of this version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          grep -qF "docker://ghcr.io/bernardoforcillo/ward:v${version}-action\"" action.yml || {
+            echo "action.yml must use the image ghcr.io/bernardoforcillo/ward:v${version}-action" >&2
+            exit 1
+          }
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
@@ -36,3 +43,32 @@ jobs:
         run: WARD_SCHEMA_EXPORT_DIR="$RUNNER_TEMP/export" cargo test -p ward-core --test schema_export
       - name: Validate against the official CycloneDX 1.6/1.7, SPDX 3.0.1 and CSAF 2.0 schemas
         run: python3 scripts/validate-schemas.py "$RUNNER_TEMP/export" "$RUNNER_TEMP/schemas"
+
+  action:
+    name: GitHub Action
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the Action image from this commit
+        run: |
+          docker build --target action -t ward-action-test .
+          echo 'FROM ward-action-test' > ci.Dockerfile
+          sed -i 's#^  image: "docker://.*"$#  image: "ci.Dockerfile"#' action.yml
+      - name: Run the Action
+        uses: ./
+        with:
+          target: Cargo.lock
+          format: cyclonedx
+          output: action-sbom.cdx.json
+          fail-on: none
+      - name: Run the Action with scope and bundle inputs
+        uses: ./
+        with:
+          exclude: crates/core/tests
+          project: ""
+          bundle: action-bundle
+          fail-on: none
+      - name: Check what the Action wrote
+        run: |
+          python3 -c "import json; assert json.load(open('action-sbom.cdx.json'))['components']"
+          test -f action-bundle/manifest.json

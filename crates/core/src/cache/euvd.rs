@@ -1,6 +1,6 @@
 //! ENISA EUVD lookup persistence with TTL and stale-offline support.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::{OptionalExtension, params};
 
 use crate::cache::osv::CachedEntry;
@@ -8,11 +8,9 @@ use crate::cache::{Cache, EUVD_TTL_HOURS};
 use crate::error::{Result, WardError};
 use crate::euvd::EuvdRecord;
 
-fn parse_fetched_at(fetched_raw: &str) -> Option<(DateTime<Utc>, bool)> {
-    let dt = DateTime::parse_from_rfc3339(fetched_raw)
-        .ok()?
-        .with_timezone(&Utc);
-    let stale = Utc::now() - dt > Duration::hours(EUVD_TTL_HOURS);
+fn parse_fetched_at(fetched_raw: &str) -> Option<(Timestamp, bool)> {
+    let dt = fetched_raw.parse::<Timestamp>().ok()?;
+    let stale = Timestamp::now().duration_since(dt) > SignedDuration::from_hours(EUVD_TTL_HOURS);
     Some((dt, stale))
 }
 
@@ -65,7 +63,7 @@ impl Cache {
 
     /// Persist an ENISA EUVD lookup result (`Some(record)` or `None` for not-found) with the current UTC timestamp.
     pub fn save_euvd(&self, cve_id: &str, record: Option<&EuvdRecord>) -> Result<()> {
-        self.save_euvd_at(cve_id, record, Utc::now())
+        self.save_euvd_at(cve_id, record, Timestamp::now())
     }
 
     /// Persist an ENISA EUVD lookup result with an explicit UTC timestamp.
@@ -73,13 +71,13 @@ impl Cache {
         &self,
         cve_id: &str,
         record: Option<&EuvdRecord>,
-        fetched_at: DateTime<Utc>,
+        fetched_at: Timestamp,
     ) -> Result<()> {
         let key = cve_id.trim().to_ascii_uppercase();
         if key.is_empty() {
             return Ok(());
         }
-        let ts = fetched_at.to_rfc3339();
+        let ts = fetched_at.to_string();
         let serialized = serde_json::to_string(&record)?;
         self.conn
             .execute(

@@ -6,7 +6,9 @@
 //!
 //! - a pattern without `/` (`fixtures`, `*.bak`) matches a directory of that name at any depth;
 //! - a pattern with `/` (`apps/legacy`, `docs/**/examples`) is anchored at the root;
-//! - `*` and `?` stay inside one path segment, `**` crosses segments.
+//! - `*` and `?` stay inside one path segment, `**` crosses segments;
+//! - a leading `!` re-includes what an earlier pattern excluded (the last match wins). As in
+//!   `.gitignore`, a directory below an excluded one cannot be re-included.
 
 use std::collections::HashSet;
 use std::fs;
@@ -28,20 +30,22 @@ pub struct Scope {
 }
 
 impl Scope {
-    /// Append the patterns of `<root>/.wardignore` (one per line; `#` comments and blanks skipped;
-    /// `!` negations are not supported and are ignored). Returns the number of patterns added.
+    /// Add the patterns of `<root>/.wardignore` (one per line; `#` comments and blanks skipped).
+    /// They go before the patterns already set, so `--exclude` flags win over the file.
+    /// Returns the number of patterns added.
     pub fn load_ignore_file(&mut self, root: &Path) -> usize {
         let Ok(text) = fs::read_to_string(root.join(IGNORE_FILE)) else {
             return 0;
         };
-        let before = self.exclude.len();
-        self.exclude.extend(
-            text.lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with('!'))
-                .map(ToString::to_string),
-        );
-        self.exclude.len() - before
+        let patterns: Vec<String> = text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(ToString::to_string)
+            .collect();
+        let added = patterns.len();
+        self.exclude.splice(0..0, patterns);
+        added
     }
 
     /// Whether the scope changes nothing.
@@ -55,11 +59,15 @@ impl Scope {
             .split('/')
             .filter(|s| !s.is_empty() && *s != ".")
             .collect();
-        !segments.is_empty()
-            && self
-                .exclude
-                .iter()
-                .any(|pat| pattern_matches(pat, &segments))
+        if segments.is_empty() {
+            return false;
+        }
+        self.exclude
+            .iter()
+            .fold(false, |excluded, pat| match pat.trim().strip_prefix('!') {
+                Some(negated) => excluded && !pattern_matches(negated, &segments),
+                None => excluded || pattern_matches(pat, &segments),
+            })
     }
 
     /// Every directory under `root` that the exclusion globs match (their subtrees are not walked).
@@ -217,7 +225,7 @@ mod tests {
     }
 
     #[test]
-    fn ignore_file_skips_comments_blanks_and_negations() {
+    fn ignore_file_skips_comments_and_blanks_and_keeps_negations() {
         let dir = tempfile::tempdir().expect("tempdir");
         fs::write(
             dir.path().join(IGNORE_FILE),
@@ -225,7 +233,25 @@ mod tests {
         )
         .expect("write");
         let mut s = Scope::default();
-        assert_eq!(s.load_ignore_file(dir.path()), 2);
-        assert_eq!(s.exclude, ["vendor", "third_party/legacy"]);
+        assert_eq!(s.load_ignore_file(dir.path()), 3);
+        assert_eq!(s.exclude, ["vendor", "!keep", "third_party/legacy"]);
+    }
+
+    #[test]
+    fn negations_re_include_and_the_last_match_wins() {
+        let s = scope(&["apps/*", "!apps/web"]);
+        assert!(s.is_excluded("apps/api"));
+        assert!(!s.is_excluded("apps/web"));
+        assert!(scope(&["!vendor", "vendor"]).is_excluded("vendor"));
+        assert!(!scope(&["vendor", "!vendor"]).is_excluded("a/vendor"));
+    }
+
+    #[test]
+    fn command_line_patterns_win_over_the_ignore_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        fs::write(dir.path().join(IGNORE_FILE), "!vendor\n").expect("write");
+        let mut s = scope(&["vendor"]);
+        s.load_ignore_file(dir.path());
+        assert!(s.is_excluded("vendor"));
     }
 }

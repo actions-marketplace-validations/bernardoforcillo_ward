@@ -1,6 +1,6 @@
 //! Downloaded-artifact hash persistence (archives are immutable, so entries never expire).
 
-use chrono::Utc;
+use jiff::Timestamp;
 use rusqlite::{OptionalExtension, params};
 
 use crate::cache::Cache;
@@ -27,7 +27,7 @@ impl Cache {
                  VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT(purl) DO UPDATE SET fetched_at = excluded.fetched_at,
                      sha256 = excluded.sha256, sha512 = excluded.sha512",
-                params![purl, Utc::now().to_rfc3339(), sha256, sha512],
+                params![purl, Timestamp::now().to_string(), sha256, sha512],
             )
             .map_err(|e| WardError::Cache(e.to_string()))?;
         Ok(())

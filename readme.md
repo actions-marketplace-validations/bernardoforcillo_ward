@@ -69,7 +69,7 @@ Source repository: [github.com/bernardoforcillo/ward](https://github.com/bernard
 | **SBOM formats** | CycloneDX 1.6 / 1.7 JSON (`bom-ref`, `dependencies`, hashes — recommended for BSI TR-03183-2), SPDX 2.3 JSON (`DESCRIBES`/`DEPENDS_ON` relationships, `checksums`, multi-license expressions), **SPDX 3.0.1 JSON-LD** (`--format spdx3`: Core, Software and SimpleLicensing profiles; the version BSI TR-03183-2 v2.1.0 accepts) |
 | **Security reports** | Terminal table, JSON, **SARIF 2.1.0** (GitHub/GitLab), **Markdown** (PR/MR comments), **CycloneDX VEX** (vulnerabilities only, linked to the SBOM by serial number), **OpenVEX v0.2.0** (`--format openvex`, readable by Trivy, Grype and Docker Scout), **CSAF 2.0 `csaf_vex`** (`--format csaf-vex`, the advisory format BSI recommends) |
 | **Compliance profiles** | `cra`, `bsi`, `ntia`, `cisa`, `certin`, `acn` via `--profile` (see [SBOM compliance profiles](#sbom-compliance-profiles)) |
-| **Signing** | Optional Ed25519 JSF signature on CycloneDX/VEX output, verified with `ward sbom verify` |
+| **Signing** | Optional Ed25519 signature (JSF for CycloneDX/VEX, detached `.sig` for OpenVEX, CSAF and the bundle manifest), verified with `ward sbom verify` |
 | **Vulnerability feeds** | OSV (`querybatch` + `/v1/vulns/{id}` hydration), CISA KEV catalog, ENISA EUVD (`--enrich euvd`, SQLite-cached), FIRST EPSS (`--enrich epss`), CVSS v3 and v4.0 vector scoring, optional NVD 2.0 (`--enrich nvd`) |
 | **Monorepo support** | Automatic multi-language workspace detection (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`, `go.work`, nested lockfiles) without double-counting; `--no-workspace` forces a single project |
 | **Scan scope** | Docker-style context: `--dir`, `--exclude` / `.wardignore`, `--project` (see [Scope](#scope-context-exclusions-and-projects)) |
@@ -157,7 +157,7 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v4
-      - uses: bernardoforcillo/ward@v0.2.2
+      - uses: bernardoforcillo/ward@v0.3.0
         with:
           target: .
           format: sarif
@@ -173,7 +173,7 @@ To sign `cyclonedx` or `vex` output, store an Ed25519 PKCS#8 PEM private key as 
 secret and pass it with the `sbom-sign-key` input:
 
 ```yaml
-      - uses: bernardoforcillo/ward@v0.2.2
+      - uses: bernardoforcillo/ward@v0.3.0
         with:
           format: cyclonedx
           output: sbom.cdx.json
@@ -257,7 +257,9 @@ that exists inside it (`ward scan --dir ./repo backend`) is taken from there. Im
 absolute paths stay as given.
 
 - **`--exclude GLOB`** (repeatable) and a **`.wardignore`** file at the root (one pattern per line,
-  `#` comments; `!` negation is not supported) skip directories. `*` and `?` stay inside a path
+  `#` comments) skip directories. A leading `!` re-includes a directory an earlier pattern
+  excluded (the last match wins, and `--exclude` flags win over the file); as in `.gitignore`,
+  nothing below an excluded directory can be re-included. `*` and `?` stay inside a path
   segment and `**` crosses segments. A pattern without `/` (`fixtures`) matches at any depth; one
   with `/` (`apps/legacy`, `docs/**/examples`) is anchored at the root. Excluded directories are
   skipped by both workspace discovery and the lockfile walk.
@@ -333,8 +335,9 @@ than silently writing another format.
 ### Known limitations
 
 - **RPM** databases (RHEL, Amazon Linux, Fedora) are not read yet.
-- **Scope:** `.wardignore` supports no `!` negation, and after a single `--project` selection
-  anchored `--exclude` patterns are relative to that project's folder.
+- **Scope:** after a single `--project` selection anchored `--exclude` patterns are relative to
+  that project's folder.
+- **GitHub Action:** the Action image is Linux x86_64 only.
 - **Vendored or statically linked C/C++ libraries** inside binaries are not detected.
 - **Go binaries built before Go 1.18** are only read when under 32 MiB; **Rust
   `cargo-auditable`** data is only searched in binaries under 32 MiB.
@@ -429,13 +432,14 @@ license, one `software_Package` per component (PURL, version, SHA-hashes, suppli
 described product, a `dependsOn` relationship per element with dependencies, and one
 `hasDeclaredLicense` relationship per known license (each license is its own SPDX expression,
 not joined). Limits: only the Core, Software and SimpleLicensing profiles are produced (no
-Build, Security, AI or Dataset); `ward sbom lint` still reads CycloneDX only; the JSON-LD
+Build, Security, AI or Dataset); the JSON-LD
 output is checked in CI against both the SPDX 3.0.1 JSON schema and the official SHACL shapes
-(no violations on a 732-element graph); and the vulnerability data stays in the VEX formats. `--sign-key` does not apply to it.
+(no violations on a 732-element graph); and the vulnerability data stays in the VEX formats. `--sign-key` does not apply to SPDX output.
 
 ### Scoring an existing SBOM
 
-`ward sbom lint FILE` evaluates any CycloneDX JSON SBOM (not only ones Ward produced)
+`ward sbom lint FILE` evaluates any CycloneDX, SPDX 2.3 or SPDX 3.0.1 JSON SBOM (not only ones
+Ward produced)
 against every profile, or the ones you pass with `--profile`, and prints a per-profile
 score (checks passed out of total) with the reason for each failure. It exits 0 unless you
 pass `--strict`, which exits 1 when any evaluated check fails. The score counts checks, not
@@ -455,7 +459,7 @@ produces its own serial number: render the SBOM and the VEX from the **same scan
 **OpenVEX.** `--format openvex` (or an `.openvex.json` output path) writes an OpenVEX
 v0.2.0 document: one statement per vulnerability and status, with `under_investigation`,
 `affected` (with an `action_statement`), `not_affected` (with an `impact_statement`) or
-`fixed`. It is not signed by Ward; sign it with your own tooling if you need to.
+`fixed`. With `--sign-key`, a file written with `--output` gets a detached `.sig`.
 
 **CSAF.** `--format csaf-vex` (or a `.csaf.json` path) writes a CSAF 2.0 `csaf_vex`
 document that validates against the official OASIS JSON schema. Products are identified by
@@ -463,8 +467,9 @@ PURL, one vulnerability entry is emitted per CVE (or OSV/EUVD id when no CVE exi
 status maps to `known_affected` (with a remediation), `known_not_affected` (with an impact
 threat), `fixed` or `under_investigation`. The `publisher` is taken from `--supplier` or
 `--author`; without either it is `unspecified` with the namespace `urn:ward:unspecified`,
-so set one before publishing. Ward neither signs CSAF files (CSAF uses detached OpenPGP
-signatures) nor submits them to any platform, and it does not populate CVSS `scores` because
+so set one before publishing. With `--sign-key` a CSAF file gets a detached Ed25519 `.sig`; this
+is not the OpenPGP signature the CSAF provider rules ask for. Ward does not submit documents to any
+platform, and it does not populate CVSS `scores` because
 it keeps the base score, not the full vector.
 
 **Consuming VEX.** `ward scan --vex FILE` (repeatable) reads an OpenVEX or CycloneDX
@@ -475,7 +480,9 @@ count is printed on stderr, so `--fail-on` and every output reflect the VEX whil
 decision stays auditable. A statement for another version of the same package does not match.
 
 **Signing.** `--sign-key` signs `cyclonedx` and `vex` output with an Ed25519 key,
-using a JSF `signature` object over the RFC 8785 canonical form of the document. Generate
+using a JSF `signature` object over the RFC 8785 canonical form of the document. OpenVEX and CSAF
+files and the `--bundle` manifest have no place for one, so their signature goes to a `<file>.sig`
+companion over the exact file bytes (stdout output of those formats stays unsigned). Generate
 a key with OpenSSL 3 (the LibreSSL shipped with macOS does not support Ed25519):
 
 ```sh
@@ -483,7 +490,8 @@ openssl genpkey -algorithm ed25519 -out key.pem
 openssl pkey -in key.pem -pubout -out pub.pem
 ```
 
-`ward sbom verify FILE` checks the signature against the key embedded in the document,
+`ward sbom verify FILE` uses `FILE.sig` when it exists and the embedded signature otherwise. It
+checks against the embedded key,
 which proves **integrity only**. Pass `--public-key pub.pem` to also confirm **who**
 signed it. Ward does not manage keys; protect `key.pem` or supply it through a secret.
 
@@ -549,10 +557,18 @@ ecosystems without double-counting components across parent and child folders.
 
 ## Prebuilt releases
 
-Push a version tag such as `v0.2.0` to trigger builds for Linux, macOS, and
-Windows. Download the matching archive from the
+Pushing a full version tag such as `v0.3.0` builds archives for Linux (x86_64, ARM64), macOS
+(Apple silicon, Intel) and Windows (x86_64). Download the matching archive from the
 [GitHub Releases page](https://github.com/bernardoforcillo/ward/releases),
 extract it, and put the `ward` executable on your `PATH`.
+
+Each release also carries Ward's own CycloneDX SBOM and OpenVEX document (generated by the released
+binary from `Cargo.lock`), a `SHA256SUMS` file and a build provenance attestation:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify ward-v0.3.0-x86_64-unknown-linux-gnu.tar.gz --repo bernardoforcillo/ward
+```
 
 ## Development
 

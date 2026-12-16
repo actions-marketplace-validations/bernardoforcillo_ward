@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::Utc;
+use jiff::Timestamp;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -197,7 +197,7 @@ fn build(sbom: &SbomDocument, matches: &[VulnMatch]) -> Value {
         })
         .collect();
 
-    let now = Utc::now().to_rfc3339();
+    let now = Timestamp::now().to_string();
     let (publisher_name, publisher_namespace, publisher_category) = publisher(sbom);
     let title = format!(
         "Ward VEX for {} {}",

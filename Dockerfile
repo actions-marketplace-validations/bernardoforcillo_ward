@@ -22,7 +22,7 @@ RUN touch crates/core/src/lib.rs crates/cli/src/main.rs \
     && cargo build --release --locked -p ward \
     && strip /src/target/release/ward
 
-FROM debian:bookworm-slim AS runtime
+FROM debian:bookworm-slim AS base
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
@@ -37,12 +37,20 @@ COPY readme.md /usr/share/doc/ward/readme.md
 RUN chmod +x /usr/local/bin/ward /usr/local/bin/ward-action-entrypoint.sh
 
 LABEL org.opencontainers.image.title="Ward" \
-      org.opencontainers.image.description="Open-source SBOM generator (CycloneDX 1.6, SPDX 2.3) and dependency vulnerability scanner (OSV, CISA KEV) for EU CRA security workflows." \
+      org.opencontainers.image.description="Open-source SBOM generator (CycloneDX, SPDX) and dependency vulnerability scanner (OSV, CISA KEV, EUVD) for EU CRA security workflows." \
       org.opencontainers.image.source="https://github.com/bernardoforcillo/ward" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 
-USER ward
 ENV WARD_HOME=/tmp/.ward
 
 ENTRYPOINT ["ward"]
 CMD ["--help"]
+
+# Image of the GitHub Action (published as `<version>-action`). GitHub requires Docker actions to
+# run as root: the workspace is owned by the runner's user, so any other user cannot write to it.
+FROM base AS action
+
+# Default target: the image for direct `docker run`, without root.
+FROM base AS runtime
+
+USER ward

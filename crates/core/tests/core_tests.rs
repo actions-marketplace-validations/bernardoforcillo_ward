@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 
-use chrono::Utc;
+use jiff::Timestamp;
 use serde_json::json;
 use tempfile::tempdir;
 use ward_core::cache::Cache;
@@ -142,7 +142,7 @@ fn kev_and_matcher_merge_and_thresholds() {
 
     let result = ScanResult {
         target: "sample.cdx.json".to_string(),
-        scanned_at: Utc::now(),
+        scanned_at: Timestamp::now(),
         sbom: doc,
         matches,
         skipped_components: Vec::new(),
@@ -177,7 +177,7 @@ fn cache_round_trips_kev_osv_and_scans() {
 
     let result = ScanResult {
         target: ".".to_string(),
-        scanned_at: Utc::now(),
+        scanned_at: Timestamp::now(),
         sbom: Default::default(),
         matches: Vec::new(),
         skipped_components: Vec::new(),
@@ -211,7 +211,7 @@ fn nvd_cdx_loader_and_report_export_work() {
 
     let result = ScanResult {
         target: "sample.cdx.json".to_string(),
-        scanned_at: Utc::now(),
+        scanned_at: Timestamp::now(),
         sbom: Default::default(),
         matches: Vec::new(),
         skipped_components: Vec::new(),
@@ -970,7 +970,7 @@ fn cvss_vector_scoring_moderate_mapping_and_real_osv_advisories() {
 
     let result = ScanResult {
         target: "real-osv".to_string(),
-        scanned_at: Utc::now(),
+        scanned_at: Timestamp::now(),
         sbom: doc,
         matches,
         skipped_components: Vec::new(),
@@ -1136,7 +1136,7 @@ fn sarif_markdown_and_extension_inference_work() {
 
     let result = ScanResult {
         target: "app".to_string(),
-        scanned_at: Utc::now(),
+        scanned_at: Timestamp::now(),
         sbom: Default::default(),
         matches: vec![VulnMatch {
             purl: "pkg:pypi/urllib3@1.26.4".to_string(),
@@ -1184,7 +1184,7 @@ fn sarif_markdown_and_extension_inference_work() {
 
     let unverified_only = ScanResult {
         target: "offline-app".to_string(),
-        scanned_at: Utc::now(),
+        scanned_at: Timestamp::now(),
         sbom: Default::default(),
         matches: Vec::new(),
         skipped_components: Vec::new(),
@@ -1562,7 +1562,7 @@ fn epss_and_euvd_parsers_and_report_rendering() {
 
     let result = ScanResult {
         target: "demo".to_string(),
-        scanned_at: Utc::now(),
+        scanned_at: Timestamp::now(),
         sbom: Default::default(),
         matches: vec![enriched_match],
         skipped_components: Vec::new(),
@@ -1767,7 +1767,7 @@ fn bsi_tr_03183_2_cyclonedx_creator_supplier_licenses_and_properties() {
 
 #[test]
 fn euvd_cache_persists_records_negative_hits_and_serves_offline() {
-    use chrono::Duration;
+    use jiff::{SignedDuration, Timestamp};
     use ward_core::euvd::EuvdRecord;
     use ward_core::models::VulnMatch;
     use ward_core::providers::{EuvdEnricher, MatchEnricher};
@@ -1800,7 +1800,7 @@ fn euvd_cache_persists_records_negative_hits_and_serves_offline() {
     assert_eq!(cache.get_euvd("CVE-2024-11111").expect("get miss"), None);
 
     // Stale entry (>24h) is hidden online but served when allow_stale=true (offline).
-    let old_ts = Utc::now() - Duration::hours(48);
+    let old_ts = Timestamp::now() - SignedDuration::from_hours(48);
     cache
         .save_euvd_at("CVE-2024-88888", Some(&rec), old_ts)
         .expect("save stale euvd");

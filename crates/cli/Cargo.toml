@@ -16,10 +16,10 @@ name = "ward"
 path = "src/main.rs"
 
 [dependencies]
-chrono.workspace = true
+jiff.workspace = true
 clap.workspace = true
 comfy-table.workspace = true
-ward-core = { version = "0.2.2", path = "../core" }
+ward-core = { version = "0.3.0", path = "../core" }
 serde_json.workspace = true
 
 [dev-dependencies]

@@ -14,7 +14,10 @@ use ward_core::workspace::{WorkspaceScanResult, discover_workspace_scoped, run_w
 use ward_core::{ScanOptions, run_scan};
 
 use crate::cli::{FormatArg, LogArgs, OutputSpec, ScanArgs};
-use crate::commands::{apply_cdx_version, exit_with, is_signable, load_sign_key, sign_payload};
+use crate::commands::{
+    apply_cdx_version, exit_with, is_detached_signable, is_signable, load_sign_key, sign_payload,
+    write_detached_signature,
+};
 use crate::{guide, render};
 
 enum ScanOutcome {
@@ -279,10 +282,17 @@ pub fn run(args: ScanArgs, log: LogArgs) -> ExitCode {
         Err(msg) => return exit_with(2, Some(&msg)),
     };
     let signed = sign_key.is_some() && emitted.iter().any(|fmt| is_signable(*fmt));
-    if sign_key.is_some() && !signed && !log.quiet {
-        eprintln!(
-            "warn: signing applies only to cyclonedx or vex output; nothing requested is signable."
-        );
+    if sign_key.is_some() && !log.quiet {
+        let detached = files.iter().any(|(fmt, _)| is_detached_signable(*fmt));
+        if stdout_format.is_some_and(is_detached_signable) {
+            eprintln!(
+                "warn: openvex and csaf-vex are signed with a detached .sig file; stdout output stays unsigned."
+            );
+        } else if !signed && !detached && args.output.bundle.is_none() {
+            eprintln!(
+                "warn: signing applies to cyclonedx, vex, openvex and csaf-vex files; nothing requested is signable."
+            );
+        }
     }
 
     let cache = match Cache::open_default() {
@@ -410,13 +420,23 @@ pub fn run(args: ScanArgs, log: LogArgs) -> ExitCode {
             if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
                 std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
-            std::fs::write(path, payload).map_err(|e| format!("{}: {e}", path.display()))
+            std::fs::write(path, &payload).map_err(|e| format!("{}: {e}", path.display()))?;
+            match sign_key.as_deref() {
+                Some(key) if is_detached_signable(*fmt) => {
+                    write_detached_signature(path, payload.as_bytes(), key).map(Some)
+                }
+                _ => Ok(None),
+            }
         });
-        if let Err(msg) = written {
-            return exit_with(2, Some(&msg));
-        }
+        let signature_path = match written {
+            Ok(sig) => sig,
+            Err(msg) => return exit_with(2, Some(&msg)),
+        };
         if !log.quiet {
             println!("Wrote {} to {}", fmt.as_str(), path.display());
+            if let Some(sig) = signature_path {
+                println!("Wrote detached signature to {}", sig.display());
+            }
         }
     }
 
@@ -450,11 +470,40 @@ pub fn run(args: ScanArgs, log: LogArgs) -> ExitCode {
                 Err(msg) => return exit_with(2, Some(&format!("bundle {name}: {msg}"))),
             }
         }
-        let generated_at = chrono::Utc::now().to_rfc3339();
+        if let Some(key) = sign_key.as_deref() {
+            let csaf = bundle_files
+                .iter()
+                .find(|(name, _)| name == "vex.csaf.json");
+            if let Some((name, content)) = csaf {
+                match ward_core::sbom::signature::sign_detached(content, key) {
+                    Ok(sig) => bundle_files.push((
+                        format!("{name}{}", ward_core::sbom::signature::DETACHED_SUFFIX),
+                        sig.into_bytes(),
+                    )),
+                    Err(err) => return exit_with(2, Some(&format!("bundle signature: {err}"))),
+                }
+            }
+        }
+        // The bundle is handed to third parties: name a local directory, not its path.
+        let bundle_target = if std::path::Path::new(&opts_target).exists() {
+            ward_core::workspace::folder_name(&opts_target)
+        } else {
+            opts_target.clone()
+        };
+        let generated_at = jiff::Timestamp::now().to_string();
         if let Err(err) =
-            ward_core::bundle::write_bundle(dir, &opts_target, &generated_at, &bundle_files)
+            ward_core::bundle::write_bundle(dir, &bundle_target, &generated_at, &bundle_files)
         {
             return exit_with(2, Some(&format!("cannot write bundle: {err}")));
+        }
+        if let Some(key) = sign_key.as_deref() {
+            let path = dir.join(ward_core::bundle::MANIFEST_NAME);
+            let signed_manifest = std::fs::read(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|content| write_detached_signature(&path, &content, key));
+            if let Err(msg) = signed_manifest {
+                return exit_with(2, Some(&format!("bundle signature: {msg}")));
+            }
         }
         if !log.quiet {
             eprintln!(

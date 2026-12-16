@@ -1,6 +1,6 @@
 //! OSV query and vulnerability detail persistence with TTL and stale-offline support.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 
@@ -13,16 +13,14 @@ pub struct CachedEntry<T> {
     /// Cached payload value.
     pub value: T,
     /// UTC timestamp when the value was stored.
-    pub fetched_at: DateTime<Utc>,
+    pub fetched_at: Timestamp,
     /// `true` when the entry is older than [`OSV_TTL_HOURS`].
     pub stale: bool,
 }
 
-fn parse_fetched_at(fetched_raw: &str) -> Option<(DateTime<Utc>, bool)> {
-    let dt = DateTime::parse_from_rfc3339(fetched_raw)
-        .ok()?
-        .with_timezone(&Utc);
-    let stale = Utc::now() - dt > Duration::hours(OSV_TTL_HOURS);
+fn parse_fetched_at(fetched_raw: &str) -> Option<(Timestamp, bool)> {
+    let dt = fetched_raw.parse::<Timestamp>().ok()?;
+    let stale = Timestamp::now().duration_since(dt) > SignedDuration::from_hours(OSV_TTL_HOURS);
     Some((dt, stale))
 }
 
@@ -70,17 +68,12 @@ impl Cache {
 
     /// Persist OSV advisories for `purl` with the current UTC timestamp.
     pub fn save_osv(&self, purl: &str, vulns: &[Value]) -> Result<()> {
-        self.save_osv_at(purl, vulns, Utc::now())
+        self.save_osv_at(purl, vulns, Timestamp::now())
     }
 
     /// Persist OSV advisories for `purl` with an explicit UTC timestamp.
-    pub fn save_osv_at(
-        &self,
-        purl: &str,
-        vulns: &[Value],
-        fetched_at: DateTime<Utc>,
-    ) -> Result<()> {
-        let ts = fetched_at.to_rfc3339();
+    pub fn save_osv_at(&self, purl: &str, vulns: &[Value], fetched_at: Timestamp) -> Result<()> {
+        let ts = fetched_at.to_string();
         let serialized = serde_json::to_string(vulns)?;
         self.conn
             .execute(
@@ -140,7 +133,7 @@ impl Cache {
 
     /// Persist a hydrated OSV vulnerability record.
     pub fn save_osv_vuln(&self, vuln_id: &str, vuln: &Value) -> Result<()> {
-        let now = Utc::now().to_rfc3339();
+        let now = Timestamp::now().to_string();
         let serialized = serde_json::to_string(vuln)?;
         self.conn
             .execute(
