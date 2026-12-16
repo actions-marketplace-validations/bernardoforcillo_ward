@@ -1,26 +1,45 @@
-# Ward — Self-Contained SBOM Generator & Vulnerability Scanner for EU CRA
+# Ward — SBOM Generator & Vulnerability Scanner GitHub Action and CLI for EU CRA
 
 **Ward** is an open-source, single-binary Rust **Software Bill of Materials
 (SBOM)** generator and **Software Composition Analysis (SCA)** vulnerability
 scanner built for **EU Cyber Resilience Act (CRA)** Article 14 readiness,
-**BSI TR-03183-2** CycloneDX 1.6 SBOM compliance, and CI/CD supply-chain gating.
+**BSI TR-03183-2** SBOM compliance, and CI/CD supply-chain security gating.
+It generates **CycloneDX** and **SPDX** SBOMs, **VEX** documents and **SARIF**
+reports from your dependencies, container images and binaries.
+
+## Use it as a GitHub Action
+
+```yaml
+steps:
+  - uses: actions/checkout@v7
+  - uses: bernardoforcillo/ward@v0
+    with:
+      format: cyclonedx   # or spdx, spdx3, sarif, openvex, csaf-vex, ...
+      output: sbom.json
+      fail-on: kev        # fail on known exploited vulnerabilities
+```
+
+The Action runs on Linux runners. See [CI/CD integration](#cicd-integration) for
+all inputs and SARIF upload to GitHub code scanning.
+
+## What Ward does
 
 Unlike multi-tool pipelines that glue together Syft, a vulnerability scanner,
 Docker, and external libraries, Ward ships everything in **one self-contained
 executable**:
-- **SBOM generation & ingestion**: **CycloneDX 1.6** (with `dependencies` graph,
+- **SBOM generation & ingestion**: **CycloneDX 1.6 / 1.7** (with `dependencies` graph,
   cryptographic hashes, and `bsi:component:*` properties — recommended for **BSI
-  TR-03183-2**) and **SPDX 2.3** (with `relationships`, `checksums`, and
-  multi-license expressions).
+  TR-03183-2**), **SPDX 2.3** (with `relationships`, `checksums`, and
+  multi-license expressions) and **SPDX 3.0.1**.
 - **Vulnerability & exploitation intelligence**: **OSV** batch queries with full
   advisory hydration, **CISA KEV** active-exploitation matching, **ENISA EUVD**
   EU vulnerability & exploitation enrichment (`--enrich euvd`, SQLite-cached),
   **FIRST EPSS** scoring (`--enrich epss`), real **CVSS v3 and v4.0** vector scoring, and
   optional **NVD 2.0** enrichment (`--enrich nvd`).
 - **Security & CI outputs**: Terminal tables, normalized JSON, **SARIF 2.1.0**
-  (GitHub Code Scanning & GitLab Security), **Markdown** (PR/MR comments), and a
-  separate **CycloneDX VEX** document that keeps vulnerability findings out of the
-  SBOM inventory.
+  (GitHub Code Scanning & GitLab Security), **Markdown** (PR/MR comments), and
+  separate **VEX** documents (**CycloneDX VEX**, **OpenVEX**, **CSAF 2.0**) that
+  keep vulnerability findings out of the SBOM inventory.
 - **SBOM compliance checks**: atomic requirement checks composed into profiles for
   the **EU CRA**, **BSI TR-03183-2**, **NTIA**, the 2026 **CISA/ANSSI/BSI/CERT-In/ACN**
   minimum elements, **CERT-In**, and the **Italian ACN** procurement guideline
@@ -47,7 +66,7 @@ Source repository: [github.com/bernardoforcillo/ward](https://github.com/bernard
 
 | Capability | Details |
 |---|---|
-| **SBOM formats** | CycloneDX 1.6 JSON (`bom-ref`, `dependencies`, hashes — recommended for BSI TR-03183-2), SPDX 2.3 JSON (`DESCRIBES`/`DEPENDS_ON` relationships, `checksums`, multi-license expressions), **SPDX 3.0.1 JSON-LD** (`--format spdx3`: Core, Software and SimpleLicensing profiles; the version BSI TR-03183-2 v2.1.0 accepts) |
+| **SBOM formats** | CycloneDX 1.6 / 1.7 JSON (`bom-ref`, `dependencies`, hashes — recommended for BSI TR-03183-2), SPDX 2.3 JSON (`DESCRIBES`/`DEPENDS_ON` relationships, `checksums`, multi-license expressions), **SPDX 3.0.1 JSON-LD** (`--format spdx3`: Core, Software and SimpleLicensing profiles; the version BSI TR-03183-2 v2.1.0 accepts) |
 | **Security reports** | Terminal table, JSON, **SARIF 2.1.0** (GitHub/GitLab), **Markdown** (PR/MR comments), **CycloneDX VEX** (vulnerabilities only, linked to the SBOM by serial number), **OpenVEX v0.2.0** (`--format openvex`, readable by Trivy, Grype and Docker Scout), **CSAF 2.0 `csaf_vex`** (`--format csaf-vex`, the advisory format BSI recommends) |
 | **Compliance profiles** | `cra`, `bsi`, `ntia`, `cisa`, `certin`, `acn` via `--profile` (see [SBOM compliance profiles](#sbom-compliance-profiles)) |
 | **Signing** | Optional Ed25519 JSF signature on CycloneDX/VEX output, verified with `ward sbom verify` |
@@ -138,7 +157,7 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v4
-      - uses: bernardoforcillo/ward@v0.2.1
+      - uses: bernardoforcillo/ward@v0.2.2
         with:
           target: .
           format: sarif
@@ -154,7 +173,7 @@ To sign `cyclonedx` or `vex` output, store an Ed25519 PKCS#8 PEM private key as 
 secret and pass it with the `sbom-sign-key` input:
 
 ```yaml
-      - uses: bernardoforcillo/ward@v0.2.1
+      - uses: bernardoforcillo/ward@v0.2.2
         with:
           format: cyclonedx
           output: sbom.cdx.json

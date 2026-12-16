@@ -1,5 +1,5 @@
 name: "Ward SBOM & Vulnerability Scan"
-description: "SBOM generator (CycloneDX, SPDX) and vulnerability scanner (OSV, CISA KEV, EUVD) for EU CRA and BSI compliance in CI"
+description: "SBOM & vulnerability scanner: CycloneDX, SPDX, VEX, SARIF, OSV, CISA KEV. Supply chain security for EU CRA and BSI"
 author: "bernardoforcillo"
 branding:
   icon: "shield"

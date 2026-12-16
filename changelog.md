@@ -4,6 +4,14 @@ All notable changes to this project will be documented here.
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-16
+
+No change to Ward's behaviour.
+
+### Changed
+- Reworded the GitHub Action description and the readme introduction so the Marketplace
+  listing is easier to find; the introduction now shows how to use the Action.
+
 ## 0.2.1 - 2026-12-16
 
 No change to Ward's behaviour.
