@@ -2102,3 +2102,47 @@ fn container_scan_reports_installed_python_and_npm_packages_and_large_go_binarie
     // The application's own package.json is not an installed dependency.
     assert!(!purls.iter().any(|p| p.contains("my-app")), "{purls:?}");
 }
+
+fn cargo_workspace_without_root_package() -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("demo");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers = []\n\n[workspace.package]\nversion = \"1.2.3\"\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("Cargo.lock"), "version = 4\n").unwrap();
+    (dir, root)
+}
+
+#[test]
+fn lockfile_target_is_named_after_its_project_not_the_file() {
+    let (_dir, root) = cargo_workspace_without_root_package();
+    let sbom = ward_core::sbom::native::NativeSbomScanner::with_default_parsers()
+        .scan_path(&root.join("Cargo.lock"))
+        .unwrap();
+    assert_eq!(sbom.metadata.name.as_deref(), Some("demo"));
+    assert_eq!(sbom.metadata.version.as_deref(), Some("1.2.3"));
+}
+
+#[test]
+fn workspace_sbom_takes_the_product_version_from_the_root_manifest() {
+    let (_dir, root) = cargo_workspace_without_root_package();
+    let result = ward_core::workspace::WorkspaceScanResult {
+        root: root.display().to_string(),
+        scanned_at: jiff::Timestamp::now(),
+        summary: ward_core::workspace::WorkspaceSummary {
+            project_count: 0,
+            ecosystems: Vec::new(),
+            total_components: 0,
+            total_matches: 0,
+            total_kev_hits: 0,
+            total_unverified: 0,
+        },
+        projects: Vec::new(),
+    };
+    let sbom = result.merged_sbom();
+    assert_eq!(sbom.metadata.name.as_deref(), Some("demo"));
+    assert_eq!(sbom.metadata.version.as_deref(), Some("1.2.3"));
+}

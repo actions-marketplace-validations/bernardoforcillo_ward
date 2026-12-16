@@ -4,6 +4,14 @@ All notable changes to this project will be documented here.
 
 ## Unreleased
 
+## 0.3.1 - 2026-12-16
+
+### Fixed
+- Workspace SBOM and VEX documents had no product version. They now take name and version from the
+  manifest at the workspace root, and fall back to the folder name.
+- `ward scan path/to/Cargo.lock` could name the product `Cargo.lock`. A lockfile next to a manifest
+  that declares a version is now named after the project (manifest name, or folder name).
+
 ## 0.3.0 - 2026-12-16
 
 ### Fixed

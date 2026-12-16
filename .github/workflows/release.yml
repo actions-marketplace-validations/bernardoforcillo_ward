@@ -136,3 +136,26 @@ jobs:
           major="${GITHUB_REF_NAME%%.*}"
           gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${major}" -f sha="$GITHUB_SHA" -F force=true ||
             gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${major}" -f sha="$GITHUB_SHA"
+
+  smoke-test:
+    name: Smoke test the published Action
+    needs: move-major-tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # `uses` cannot take an expression: bump this together with the major version.
+      - uses: bernardoforcillo/ward@v0
+        with:
+          format: cyclonedx
+          output: smoke-sbom.cdx.json
+          fail-on: none
+      - name: Check that the Action of this release ran
+        run: |
+          python3 - <<'PY'
+          import json, os
+          metadata = json.load(open("smoke-sbom.cdx.json"))["metadata"]
+          tools = metadata["tools"]
+          tools = tools["components"] if isinstance(tools, dict) else tools
+          version = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          assert any(t.get("version") == version for t in tools), tools
+          PY

@@ -1,0 +1,2 @@
+# Test data: lockfiles with deliberately vulnerable versions.
+crates/core/tests

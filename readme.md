@@ -157,7 +157,7 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v4
-      - uses: bernardoforcillo/ward@v0.3.0
+      - uses: bernardoforcillo/ward@v0.3.1
         with:
           target: .
           format: sarif
@@ -173,7 +173,7 @@ To sign `cyclonedx` or `vex` output, store an Ed25519 PKCS#8 PEM private key as 
 secret and pass it with the `sbom-sign-key` input:
 
 ```yaml
-      - uses: bernardoforcillo/ward@v0.3.0
+      - uses: bernardoforcillo/ward@v0.3.1
         with:
           format: cyclonedx
           output: sbom.cdx.json
@@ -557,7 +557,7 @@ ecosystems without double-counting components across parent and child folders.
 
 ## Prebuilt releases
 
-Pushing a full version tag such as `v0.3.0` builds archives for Linux (x86_64, ARM64), macOS
+Pushing a full version tag such as `v0.3.1` builds archives for Linux (x86_64, ARM64), macOS
 (Apple silicon, Intel) and Windows (x86_64). Download the matching archive from the
 [GitHub Releases page](https://github.com/bernardoforcillo/ward/releases),
 extract it, and put the `ward` executable on your `PATH`.
@@ -567,7 +567,7 @@ binary from `Cargo.lock`), a `SHA256SUMS` file and a build provenance attestatio
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify ward-v0.3.0-x86_64-unknown-linux-gnu.tar.gz --repo bernardoforcillo/ward
+gh attestation verify ward-v0.3.1-x86_64-unknown-linux-gnu.tar.gz --repo bernardoforcillo/ward
 ```
 
 ## Development

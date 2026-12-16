@@ -313,12 +313,20 @@ fn parse_zig_zon_root(content: &str) -> (Option<String>, Option<String>) {
     (name, version)
 }
 
-fn detect_root_project_metadata(root: &Path) -> (Option<String>, Option<String>) {
-    let base = if root.is_file() {
-        root.parent().unwrap_or(root)
-    } else {
-        root
-    };
+/// Directory holding the manifests of a scan target: the target itself, or a file's folder.
+fn project_dir(root: &Path) -> &Path {
+    if !root.is_file() {
+        return root;
+    }
+    match root.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    }
+}
+
+/// Product name and version declared by the manifest next to (or inside) `root`.
+pub(crate) fn detect_root_project_metadata(root: &Path) -> (Option<String>, Option<String>) {
+    let base = project_dir(root);
 
     if let Ok(content) = fs::read_to_string(base.join("Cargo.toml")) {
         let (name, ver) = parse_cargo_toml_root_metadata(&content);
@@ -511,11 +519,14 @@ impl NativeSbomScanner {
                 })
             });
         let (manifest_name, manifest_version) = detect_root_project_metadata(root);
+        // A lockfile that belongs to a project takes that project's name, not its own file name.
+        let project_name = (root.is_file() && manifest_version.is_some())
+            .then(|| crate::workspace::folder_name(&project_dir(root).to_string_lossy()));
 
         Ok(SbomDocument {
             metadata: SbomMetadata {
                 timestamp: Some(Timestamp::now()),
-                name: manifest_name.or(dir_name),
+                name: manifest_name.or(project_name).or(dir_name),
                 version: manifest_version,
                 component_type: "application".to_string(),
                 author: None,

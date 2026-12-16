@@ -10,6 +10,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{FailOn, SbomDocument, SbomMetadata, SbomTool, ScanResult};
+use crate::sbom::native::detect_root_project_metadata;
 
 pub use discover::{detect_ecosystems, discover_workspace, discover_workspace_scoped};
 pub use runner::run_workspace_scan;
@@ -123,11 +124,14 @@ impl WorkspaceScanResult {
             .iter()
             .find_map(|p| p.result.sbom.metadata.supplier.clone());
 
+        let (manifest_name, manifest_version) =
+            detect_root_project_metadata(&crate::paths::expand_tilde(&self.root));
+
         SbomDocument {
             metadata: SbomMetadata {
                 timestamp: Some(self.scanned_at),
-                name: Some(folder_name(&self.root)),
-                version: None,
+                name: manifest_name.or_else(|| Some(folder_name(&self.root))),
+                version: manifest_version,
                 component_type: "application".to_string(),
                 author,
                 supplier,
