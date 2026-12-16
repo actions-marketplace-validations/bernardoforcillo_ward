@@ -24,7 +24,7 @@ jobs:
           - windows-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked --release -p ward
@@ -70,7 +70,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: actions/download-artifact@v8
         with:
           pattern: release-*
@@ -103,7 +103,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           ref: main
       - name: Write the formula of this release and push it to main
@@ -128,7 +128,7 @@ jobs:
       KOMAC_VERSION: "2.17.2"
       GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - name: Skip without a token
         if: env.GITHUB_TOKEN == ''
         run: echo "::notice::WINGET_TOKEN is not set, nothing was submitted to winget."
@@ -154,7 +154,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:
@@ -200,7 +200,7 @@ jobs:
     needs: move-major-tag
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       # `uses` cannot take an expression: bump this together with the major version.
       - uses: bernardoforcillo/ward@v0
         with:
