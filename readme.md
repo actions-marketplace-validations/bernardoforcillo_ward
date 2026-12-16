@@ -138,7 +138,7 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v4
-      - uses: bernardoforcillo/ward@v0.2.0
+      - uses: bernardoforcillo/ward@v0.2.1
         with:
           target: .
           format: sarif
@@ -154,7 +154,7 @@ To sign `cyclonedx` or `vex` output, store an Ed25519 PKCS#8 PEM private key as 
 secret and pass it with the `sbom-sign-key` input:
 
 ```yaml
-      - uses: bernardoforcillo/ward@v0.2.0
+      - uses: bernardoforcillo/ward@v0.2.1
         with:
           format: cyclonedx
           output: sbom.cdx.json

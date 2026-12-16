@@ -4,6 +4,15 @@ All notable changes to this project will be documented here.
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-16
+
+No change to Ward's behaviour.
+
+### Changed
+- Shortened the GitHub Action description to fit the Marketplace limit of 125 characters.
+- CI and release workflows use `actions/checkout` v7, `actions/setup-python` v7 and
+  `actions/download-artifact` v8.
+
 ## 0.2.0 - 2026-12-15
 
 ### Added
