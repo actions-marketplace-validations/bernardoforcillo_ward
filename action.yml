@@ -63,7 +63,7 @@ inputs:
     required: false
     default: "none"
   sbom-sign-key:
-    description: "Optional Ed25519 PKCS#8 PEM private key (pass a secret, e.g. ${{ secrets.SBOM_SIGNING_KEY }}). When set, cyclonedx and vex output is signed with a JSF signature; openvex and csaf-vex files get a detached .sig file."
+    description: "Optional Ed25519 PKCS#8 PEM private key (pass it from a repository secret). When set, cyclonedx and vex output is signed with a JSF signature; openvex and csaf-vex files get a detached .sig file."
     required: false
     default: ""
   quiet:
