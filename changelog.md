@@ -7,6 +7,8 @@ All notable changes to this project will be documented here.
 ## 0.3.0 - 2026-12-16
 
 ### Fixed
+- **The GitHub Action did not load.** An expression inside the description of `sbom-sign-key` made
+  GitHub reject `action.yml` (`Unrecognized named-value: 'secrets'`), in every 0.2.x release.
 - **The GitHub Action could not write files.** Its image ran as a non-root user, so `output` and
   `bundle` failed with `Permission denied` on GitHub runners. The Action now uses a dedicated
   `-action` image that runs as root, as GitHub requires; the image for `docker run` stays non-root.
