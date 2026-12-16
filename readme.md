@@ -22,6 +22,10 @@ steps:
 The Action runs on Linux runners. See [CI/CD integration](#cicd-integration) for
 all inputs and SARIF upload to GitHub code scanning.
 
+**Guides:** [how to generate an SBOM for the Cyber Resilience Act](https://bernardoforcillo.com/blog/security/generate-cra-sbom) ·
+[SBOM in GitHub Actions](https://bernardoforcillo.com/blog/security/sbom-github-actions) ·
+[project page](https://bernardoforcillo.com/projects/ward)
+
 ## What Ward does
 
 Unlike multi-tool pipelines that glue together Syft, a vulnerability scanner,
