@@ -4,6 +4,20 @@ All notable changes to this project will be documented here.
 
 ## Unreleased
 
+## 0.3.2 - 2026-12-16
+
+### Added
+- Homebrew formula for macOS and Linux, updated by the release workflow.
+- `.deb` packages for x86_64 and ARM64 in each release.
+- Releases are submitted to winget when the `WINGET_TOKEN` repository secret is set.
+
+### Changed
+- Linux binaries are built on Ubuntu 22.04, so they run on glibc 2.35 and later.
+- The Windows binary no longer needs the Visual C++ runtime.
+
+### Fixed
+- The `ward` crate metadata linked the documentation of an unrelated crate on docs.rs.
+
 ## 0.3.1 - 2026-12-16
 
 ### Fixed

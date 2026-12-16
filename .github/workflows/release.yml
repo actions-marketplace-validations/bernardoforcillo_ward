@@ -16,8 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - ubuntu-latest
-          - ubuntu-24.04-arm
+          # The oldest supported runners, so the binaries run on older glibc (2.35).
+          - ubuntu-22.04
+          - ubuntu-22.04-arm
           - macos-latest
           - macos-15-intel
           - windows-latest
@@ -27,6 +28,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked --release -p ward
+        env:
+          # No Visual C++ runtime to install on Windows.
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+      - name: Build the Debian package
+        if: runner.os == 'Linux'
+        shell: bash
+        run: sh scripts/build-deb.sh "${GITHUB_REF_NAME#v}" "$(dpkg --print-architecture)" target/release/ward dist
       - name: Package Unix release
         if: runner.os != 'Windows'
         shell: bash
@@ -87,6 +95,56 @@ jobs:
         with:
           files: dist/*
           fail_on_unmatched_files: true
+
+  homebrew:
+    name: Update the Homebrew formula
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Write the formula of this release and push it to main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern SHA256SUMS --dir "$RUNNER_TEMP"
+          python3 scripts/package-manifests.py "$GITHUB_REF_NAME" "$RUNNER_TEMP/SHA256SUMS" --formula Formula/ward.rb
+          git add Formula/ward.rb
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "chore(brew): ward ${GITHUB_REF_NAME#v}"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+  winget:
+    name: Submit to winget
+    needs: publish
+    runs-on: ubuntu-latest
+    env:
+      KOMAC_VERSION: "2.17.2"
+      GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Skip without a token
+        if: env.GITHUB_TOKEN == ''
+        run: echo "::notice::WINGET_TOKEN is not set, nothing was submitted to winget."
+      - name: Write the manifests and open the pull request
+        if: env.GITHUB_TOKEN != ''
+        run: |
+          asset="komac-${KOMAC_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          base="https://github.com/russellbanks/Komac/releases/download/v${KOMAC_VERSION}"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/$asset"
+          echo "b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966  $asset" | sha256sum --check
+          tar -xzf "$asset"
+          curl -fsSLO "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/SHA256SUMS"
+          python3 "$GITHUB_WORKSPACE/scripts/package-manifests.py" "$GITHUB_REF_NAME" SHA256SUMS \
+            --winget manifests --date "$(date -u +%F)"
+          ./komac submit manifests --yes --all
 
   publish-container:
     name: Publish GHCR container image

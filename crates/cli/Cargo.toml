@@ -2,7 +2,7 @@
 name = "ward"
 version.workspace = true
 description = "Single-binary Rust SBOM generator (CycloneDX 1.6, SPDX 2.3) and SCA vulnerability scanner (OSV, CISA KEV, ENISA EUVD, EPSS) for EU CRA and BSI TR-03183-2 workflows"
-documentation = "https://docs.rs/ward"
+documentation = "https://github.com/bernardoforcillo/ward#readme"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -19,7 +19,7 @@ path = "src/main.rs"
 jiff.workspace = true
 clap.workspace = true
 comfy-table.workspace = true
-ward-core = { version = "0.3.1", path = "../core" }
+ward-core = { version = "0.3.2", path = "../core" }
 serde_json.workspace = true
 
 [dev-dependencies]

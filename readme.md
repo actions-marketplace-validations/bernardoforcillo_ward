@@ -93,12 +93,34 @@ Source repository: [github.com/bernardoforcillo/ward](https://github.com/bernard
 | **Fail-closed partial scans** | Tracks `unverified_components` and exits with code `2` on OSV/hydration errors unless `--allow-partial` is passed | Often silently skips unreachable advisories or exits `0` |
 | **Local SQLite caching** | Built-in WAL-mode SQLite cache (`OSV`, `CISA KEV`, `ENISA EUVD`) in a single binary | Requires external cache setup or repeated network calls |
 
+## Install
+
+macOS and Linux, with [Homebrew](https://brew.sh):
+
+```sh
+brew tap bernardoforcillo/ward https://github.com/bernardoforcillo/ward
+brew install bernardoforcillo/ward/ward
+```
+
+Debian 12+ and Ubuntu 22.04+: each release from 0.3.2 on carries `ward_<version>_amd64.deb` and
+`ward_<version>_arm64.deb` on the [releases page](https://github.com/bernardoforcillo/ward/releases/latest):
+
+```sh
+sudo apt install ./ward_<version>_amd64.deb
+```
+
+Windows (x86_64): download the `.zip` of the latest release and put `ward.exe` on your `PATH`. A
+winget package is not available yet.
+
+From source (requires Rust 1.89+), in a clone of this repository:
+
+```sh
+cargo install --path crates/cli
+```
+
 ## Quick start
 
 ```sh
-# Install from source (requires Rust 1.89+)
-cargo install --path crates/cli
-
 # Scan the current repository
 ward scan .
 
@@ -157,7 +179,7 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v4
-      - uses: bernardoforcillo/ward@v0.3.1
+      - uses: bernardoforcillo/ward@v0.3.2
         with:
           target: .
           format: sarif
@@ -173,7 +195,7 @@ To sign `cyclonedx` or `vex` output, store an Ed25519 PKCS#8 PEM private key as 
 secret and pass it with the `sbom-sign-key` input:
 
 ```yaml
-      - uses: bernardoforcillo/ward@v0.3.1
+      - uses: bernardoforcillo/ward@v0.3.2
         with:
           format: cyclonedx
           output: sbom.cdx.json
@@ -557,8 +579,9 @@ ecosystems without double-counting components across parent and child folders.
 
 ## Prebuilt releases
 
-Pushing a full version tag such as `v0.3.1` builds archives for Linux (x86_64, ARM64), macOS
-(Apple silicon, Intel) and Windows (x86_64). Download the matching archive from the
+Pushing a full version tag such as `v0.3.2` builds archives for Linux (x86_64, ARM64), macOS
+(Apple silicon, Intel) and Windows (x86_64), builds `.deb` packages, updates the Homebrew formula
+and, when a `WINGET_TOKEN` secret is set, submits the release to winget. Download the matching archive from the
 [GitHub Releases page](https://github.com/bernardoforcillo/ward/releases),
 extract it, and put the `ward` executable on your `PATH`.
 
@@ -567,7 +590,7 @@ binary from `Cargo.lock`), a `SHA256SUMS` file and a build provenance attestatio
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify ward-v0.3.1-x86_64-unknown-linux-gnu.tar.gz --repo bernardoforcillo/ward
+gh attestation verify ward-v0.3.2-x86_64-unknown-linux-gnu.tar.gz --repo bernardoforcillo/ward
 ```
 
 ## Development
