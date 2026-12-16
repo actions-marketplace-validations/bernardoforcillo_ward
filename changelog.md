@@ -4,6 +4,16 @@ All notable changes to this project will be documented here.
 
 ## Unreleased
 
+## 0.3.3 - 2026-12-16
+
+### Fixed
+- SARIF results of a directory or workspace scan pointed at the directory (`.`). They now point at
+  the lockfile or manifest that declares the component, so GitHub code scanning can show the file.
+  An absolute scan target is left out of that path.
+
+### Changed
+- JSON output carries `sbom.sources`, the file declaring each component, relative to its project.
+
 ## 0.3.2 - 2026-12-16
 
 ### Added

@@ -34,7 +34,7 @@ pub mod vcpkg;
 pub mod zephyr;
 pub mod zig;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -122,6 +122,26 @@ pub struct NativeSbomScanner {
 impl Default for NativeSbomScanner {
     fn default() -> Self {
         Self::with_default_parsers()
+    }
+}
+
+/// Remember which file declares each component. A lockfile wins over a manifest, then the
+/// shortest path, so the answer does not depend on the order the directory is read in.
+fn record_sources(sources: &mut BTreeMap<String, String>, found: &[Component], file: &str) {
+    let rank = |path: &str| {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let is_lockfile = name.contains("lock") || name == "go.sum";
+        (!is_lockfile, path.len(), path.to_string())
+    };
+    let file = file.replace('\\', "/");
+    for purl in found.iter().filter_map(|c| c.purl.as_ref()) {
+        match sources.get_mut(purl) {
+            Some(current) if rank(&file) < rank(current) => current.clone_from(&file),
+            Some(_) => {}
+            None => {
+                sources.insert(purl.clone(), file.clone());
+            }
+        }
     }
 }
 
@@ -496,10 +516,11 @@ impl NativeSbomScanner {
         }
 
         let mut raw_components = Vec::new();
+        let mut sources = BTreeMap::new();
         if root.is_file() {
             self.scan_file(root, &mut raw_components);
         } else {
-            self.walk_dir(root, excluded_dirs, &mut raw_components)?;
+            self.walk_dir(root, root, excluded_dirs, &mut raw_components, &mut sources)?;
         }
 
         let mut components = util::resolve_and_deduplicate_components(raw_components);
@@ -539,15 +560,18 @@ impl NativeSbomScanner {
                 lifecycle: Some("pre-build".to_string()),
             },
             components,
+            sources,
             ..SbomDocument::default()
         })
     }
 
     fn walk_dir(
         &self,
+        root: &Path,
         dir: &Path,
         excluded_dirs: &HashSet<PathBuf>,
         out: &mut Vec<Component>,
+        sources: &mut BTreeMap<String, String>,
     ) -> Result<()> {
         let entries = match fs::read_dir(dir) {
             Ok(rd) => rd,
@@ -571,10 +595,14 @@ impl NativeSbomScanner {
                     .map(|name| IGNORED_DIRS.contains(&name))
                     .unwrap_or(false);
                 if !skip {
-                    self.walk_dir(&path, excluded_dirs, out)?;
+                    self.walk_dir(root, &path, excluded_dirs, out, sources)?;
                 }
             } else if ft.is_file() {
+                let start = out.len();
                 self.scan_file(&path, out);
+                if let Ok(relative) = path.strip_prefix(root) {
+                    record_sources(sources, &out[start..], &relative.to_string_lossy());
+                }
             }
         }
         Ok(())

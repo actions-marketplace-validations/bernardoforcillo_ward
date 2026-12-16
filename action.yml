@@ -77,7 +77,7 @@ inputs:
 
 runs:
   using: "docker"
-  image: "docker://ghcr.io/bernardoforcillo/ward:v0.3.2-action"
+  image: "docker://ghcr.io/bernardoforcillo/ward:v0.3.3-action"
   entrypoint: "/usr/local/bin/ward-action-entrypoint.sh"
   env:
     INPUT_TARGET: ${{ inputs.target }}

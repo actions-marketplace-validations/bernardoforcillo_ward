@@ -2146,3 +2146,46 @@ fn workspace_sbom_takes_the_product_version_from_the_root_manifest() {
     assert_eq!(sbom.metadata.name.as_deref(), Some("demo"));
     assert_eq!(sbom.metadata.version.as_deref(), Some("1.2.3"));
 }
+
+#[test]
+fn sarif_points_each_finding_at_the_lockfile_that_declares_it() {
+    use ward_core::report::render_sarif;
+
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("web")).unwrap();
+    std::fs::write(
+        dir.path().join("web/package.json"),
+        r#"{"name":"web","dependencies":{"left-pad":"1.3.0"}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("web/package-lock.json"),
+        r#"{"name":"web","lockfileVersion":3,"packages":{"":{"name":"web"},"node_modules/left-pad":{"version":"1.3.0"}}}"#,
+    )
+    .unwrap();
+    let sbom = ward_core::sbom::native::NativeSbomScanner::with_default_parsers()
+        .scan_path(dir.path())
+        .unwrap();
+
+    let found = serde_json::json!({
+        "purl": "pkg:npm/left-pad@1.3.0",
+        "component_name": "left-pad",
+        "component_version": "1.3.0",
+        "osv_id": "GHSA-test",
+    });
+    let result = ScanResult {
+        target: ".".to_string(),
+        scanned_at: Timestamp::now(),
+        sbom,
+        matches: vec![serde_json::from_value(found).unwrap()],
+        skipped_components: Vec::new(),
+        unverified_components: Vec::new(),
+        warnings: Vec::new(),
+    };
+
+    let sarif = render_sarif(&result);
+    assert_eq!(
+        sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+        "web/package-lock.json"
+    );
+}

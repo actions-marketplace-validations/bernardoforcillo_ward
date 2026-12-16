@@ -717,6 +717,7 @@ pub fn parse_cyclonedx(payload: &Map<String, Value>) -> SbomDocument {
         },
         components,
         root_dependencies,
+        sources: std::collections::BTreeMap::new(),
         raw: payload.clone(),
     }
 }

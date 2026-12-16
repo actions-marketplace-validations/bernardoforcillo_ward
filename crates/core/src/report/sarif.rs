@@ -65,7 +65,19 @@ fn help_uri_for(m: &VulnMatch) -> String {
     }
 }
 
-fn build_sarif_document(entries: &[(&str, &VulnMatch)]) -> Value {
+/// Join the parts of a path as code scanning expects it: relative, with `/`, without `.`.
+/// An absolute part is dropped, so a report does not carry the local path.
+fn repository_path(parts: &[&str]) -> String {
+    parts
+        .iter()
+        .filter(|part| !std::path::Path::new(part).has_root())
+        .flat_map(|part| part.split(['/', '\\']))
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn build_sarif_document(entries: &[(String, &VulnMatch)]) -> Value {
     let mut rules_by_id: BTreeMap<String, Value> = BTreeMap::new();
     let mut results: Vec<Value> = Vec::with_capacity(entries.len());
 
@@ -163,24 +175,33 @@ fn build_sarif_document(entries: &[(&str, &VulnMatch)]) -> Value {
 
 /// Render a single-target [`ScanResult`] as a SARIF 2.1.0 JSON value.
 pub fn render_sarif(result: &ScanResult) -> Value {
-    let entries: Vec<(&str, &VulnMatch)> = result
+    let entries: Vec<(String, &VulnMatch)> = result
         .matches
         .iter()
-        .map(|m| (result.target.as_str(), m))
+        .map(|m| {
+            let uri = match result.sbom.sources.get(&m.purl) {
+                Some(file) => repository_path(&[&result.target, file]),
+                None => result.target.clone(),
+            };
+            (uri, m)
+        })
         .collect();
     build_sarif_document(&entries)
 }
 
 /// Render a [`WorkspaceScanResult`] as a unified SARIF 2.1.0 JSON value.
 pub fn render_workspace_sarif(result: &WorkspaceScanResult) -> Value {
-    let entries: Vec<(&str, &VulnMatch)> = result
+    let entries: Vec<(String, &VulnMatch)> = result
         .projects
         .iter()
         .flat_map(|p| {
-            p.result
-                .matches
-                .iter()
-                .map(move |m| (p.relative_path.as_str(), m))
+            p.result.matches.iter().map(|m| {
+                let uri = match p.result.sbom.sources.get(&m.purl) {
+                    Some(file) => repository_path(&[&result.root, &p.relative_path, file]),
+                    None => p.relative_path.clone(),
+                };
+                (uri, m)
+            })
         })
         .collect();
     build_sarif_document(&entries)

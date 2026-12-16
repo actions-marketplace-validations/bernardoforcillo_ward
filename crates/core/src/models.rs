@@ -356,6 +356,9 @@ pub struct SbomDocument {
     /// Direct first-level dependency refs of the root application component.
     #[serde(default)]
     pub root_dependencies: Vec<String>,
+    /// File declaring each component (by PURL), relative to the scanned directory.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub sources: std::collections::BTreeMap<String, String>,
     /// Original raw JSON payload, when parsed from an existing CycloneDX document.
     #[serde(default)]
     pub raw: serde_json::Map<String, serde_json::Value>,
@@ -387,6 +390,7 @@ impl Default for SbomDocument {
             metadata: SbomMetadata::default(),
             components: Vec::new(),
             root_dependencies: Vec::new(),
+            sources: std::collections::BTreeMap::new(),
             raw: serde_json::Map::new(),
         }
     }
