@@ -2,28 +2,28 @@
 class Ward < Formula
   desc "SBOM generator and dependency vulnerability scanner"
   homepage "https://github.com/bernardoforcillo/ward"
-  version "0.3.3"
+  version "0.4.0"
   license "AGPL-3.0-or-later"
 
   on_macos do
     on_arm do
-      url "https://github.com/bernardoforcillo/ward/releases/download/v0.3.3/ward-v0.3.3-aarch64-apple-darwin.tar.gz"
-      sha256 "6b0efee577365cc068f87ee0bbea6493c78c62c5433c072e542ff7046fafdcdc"
+      url "https://github.com/bernardoforcillo/ward/releases/download/v0.4.0/ward-v0.4.0-aarch64-apple-darwin.tar.gz"
+      sha256 "5e599e3133f6bec1826caad8976bfc86db7daf7e9576cedb813006c80b89bcfd"
     end
     on_intel do
-      url "https://github.com/bernardoforcillo/ward/releases/download/v0.3.3/ward-v0.3.3-x86_64-apple-darwin.tar.gz"
-      sha256 "3d5b98ff2776ade3f60113b4ce62a4d5356601e3cff1ff355610e6f1efe4a85c"
+      url "https://github.com/bernardoforcillo/ward/releases/download/v0.4.0/ward-v0.4.0-x86_64-apple-darwin.tar.gz"
+      sha256 "7f3929639874eeffbfcc4a7cd389dfe6f0f55110c260eb84d51c6e4251f32547"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/bernardoforcillo/ward/releases/download/v0.3.3/ward-v0.3.3-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "df593cb72603b49c0652e1dfb6a1deace8ce898e7fbf8977de9fb2f1a955782e"
+      url "https://github.com/bernardoforcillo/ward/releases/download/v0.4.0/ward-v0.4.0-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "7e594ace9ed56dbc33fead995a0ac83bc5bdd03d19536dd47e6187ea4ce82865"
     end
     on_intel do
-      url "https://github.com/bernardoforcillo/ward/releases/download/v0.3.3/ward-v0.3.3-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "c81b300c45b93e0229329296e022f98297d1d473a96800b9020bfae6e370dd75"
+      url "https://github.com/bernardoforcillo/ward/releases/download/v0.4.0/ward-v0.4.0-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "8206ded20c65ec0ffdbd141f2e8785dd0a8d31853090f435f92f216de96e0b08"
     end
   end
 
